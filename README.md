@@ -2,6 +2,8 @@
 
 Standalone, high-parallelism multi-agent quant research & backtesting harness on `141htaaprd5.matcap.net` (`/flashdata/alee/alee/clover`), inspired by [`gfx-labs/jobshop`](https://github.com/gfx-labs/jobshop) and free of IDE lock-in.
 
+> **Step-by-step usage, `tmux` + `clover chat` workflow, and command reference:** see [USER_GUIDE.md](USER_GUIDE.md).
+
 ## Architecture Highlights
 
 1. **Ticket DAG on Local `ext4` SQLite (`~/.local/share/clover/clover.db`)**:
