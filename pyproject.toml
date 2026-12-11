@@ -1,0 +1,19 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "clover-quant"
+version = "0.1.0"
+description = "High-parallelism multi-agent quant research & backtesting harness inspired by jobshop"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+clover = "clover.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["clover"]

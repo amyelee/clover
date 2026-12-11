@@ -1,0 +1,43 @@
+project_id: "elan_nextgen_1d"
+title: "Next-Gen Non-Linear 1-Day SPY Timing Model (CTC)"
+research_dir: "/flashdata/alee/research/elan_nextgen_1d"
+
+universe: ["SPY"]
+target:
+  name: "fexerp"
+  description: "1-day close-to-close ASPY excess return over US3M/25200, expanding-demeaned (lagged 1d) and expanding-winsorized at z=4"
+  horizon_days: 1
+
+decision_clock:
+  time_ct: "14:40"
+  timezone: "America/Chicago"
+  pit_notes:
+    - "All features at row t must be observable and unrevised on or before 14:40 CT on trading day t."
+    - "Use IAP (unrevised 15:00 bar) or pre-14:40 intraday snapshots rather than t+1 revised htus.csv Bloomberg closes."
+    - "Lag htus_eod.csv columns (rxm, puty, COR3M, adv/decl) by 1 trading day."
+
+engine:
+  mode: "standalone_locked"
+  host: "141htaaprd5.matcap.net"
+  # Populate with the audited Phase-0 walk-forward engine & frozen target parquet once built:
+  locked_files: []
+  cache_or_snapshot_id: ""
+
+launch_policy:
+  mode: "orchestrator_auto_under_30m"
+  nice_prefix: "nice -n 19 ionice -c3"
+  max_minutes: 30
+
+benchmark:
+  incumbent_name: "elan_v2"
+  incumbent_signal_path: "/htaa/database/elan_btest/elan_wfs"
+  eras: ["1994/", "2010/", "2015/", "2015/2021", "2021/", "2024/"]
+  required_metrics:
+    - "osr2"
+    - "sharpe"
+    - "alpha_ann"
+    - "pct_rolling_2y_alpha_pos"
+    - "pct_rolling_2y_alpha_gt_3pct"
+    - "cor_incumbent_capgarch"
+    - "cor_incumbent_garch"
+    - "turnover"

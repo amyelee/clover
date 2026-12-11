@@ -1,0 +1,33 @@
+# Example Hypothesis Sweep Manifest (`clover sweep examples/sample_sweep.yaml`)
+campaign_title: "Wave 1: VRP Semi-Variance & Intraday Return Path × Shallow GBDT / RFF"
+project_spec: "/flashdata/alee/alee/clover/examples/elan_nextgen_1d_spec.yaml"
+
+variants:
+  - variant_id: "vrp_semivar_lgbm_d2_w21"
+    feature_family: "vrp_semivar"
+    title: "VRP + Upside/Downside Semi-Variance (21d) with Vol-Weighted LightGBM (depth=2)"
+    data_changed: true
+    priority: 1
+    spec: |
+      Build feature set combining pre-14:40 CT intraday upside/downside realized semi-variance ratio
+      (from /public/onepipeline/ CBOE 1-min spot bars strictly < 14:40 CT) and VRP (IAP^2 - RV_21d).
+      Fit shallow LightGBM (max_depth=2, min_child_samples=250, inverse-GARCH sample weights) on the
+      locked 21-day walk-forward engine and write scorecard JSON to results/metrics.json.
+
+  - variant_id: "vrp_semivar_lgbm_d2_w42"
+    feature_family: "vrp_semivar"
+    title: "VRP + Upside/Downside Semi-Variance (42d neighbor for plateau check)"
+    data_changed: false
+    priority: 2
+    spec: |
+      Parameter-plateau neighbor of vrp_semivar_lgbm_d2_w21 using a 42-day RV normalization window
+      with identical LightGBM hyperparameters and locked walk-forward engine.
+
+  - variant_id: "overnight_intraday_rff_ridge"
+    feature_family: "intraday_path"
+    title: "Overnight vs. Pre-14:40 Intraday Tug-of-War interacted with VIX Term Structure (RFF Ridge)"
+    data_changed: true
+    priority: 1
+    spec: |
+      Compute SPY overnight return (ASPY_Open / lag(ASPY, 1) - 1) and intraday open-to-14:40 return
+      interacted with VIX9D/VIX3M slope via Random Fourier Features + vol-weighted Ridge regression.

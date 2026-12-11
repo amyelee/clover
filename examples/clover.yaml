@@ -1,0 +1,55 @@
+# Clover Pool & Multi-Agent Configuration (141htaaprd5.matcap.net)
+# Mix providers across build vs. audit to eliminate single-model blind spots.
+
+agents:
+  claude-fast:
+    provider: claude
+    model: sonnet
+    max_turns: 25
+  claude-deep:
+    provider: claude
+    model: opus
+    max_turns: 35
+  codex-audit:
+    provider: codex
+    max_turns: 30
+  # Optional custom CLI wrapper (e.g., Gemini CLI or Python google-genai script):
+  # gemini-pro:
+  #   provider: command
+  #   command: ["python3", "/flashdata/alee/alee/clover/examples/gemini_adapter.py"]
+
+pools:
+  # High-concurrency read-only discovery fan-out
+  scout:
+    concurrency: 12
+    agent: claude-fast
+
+  # Parallel variant builders (isolated per <research_dir>/variants/<variant_id>/)
+  build:
+    concurrency: 8
+    agent: claude-deep
+
+  # Independent fresh-session PIT & look-ahead gate (cross-model via codex-audit or claude-deep)
+  audit:
+    concurrency: 8
+    agent: codex-audit
+
+  # Throttled OS-only backtest pools (zero LLM token burn during execution)
+  py-backtest:
+    concurrency: 4
+  r-backtest:
+    concurrency: 2
+
+  # Parallel post-backtest scorecard extraction
+  summarize:
+    concurrency: 8
+    agent: claude-fast
+
+  # Automatic post-sweep skill & memory curator
+  curate:
+    concurrency: 1
+    agent: claude-deep
+
+curator:
+  auto_curate: true
+  min_open_learnings: 3
