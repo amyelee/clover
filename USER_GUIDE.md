@@ -46,11 +46,18 @@ clover doctor
 
 ---
 
-## 3. Launching & Using Interactive Chat (`clover chat`)
+## 3. Launching Interactive Chat + Live Agent Sidebar (`clover workspace`)
 
-The best way to run `clover chat` is inside **`tmux`** on `141htaaprd5.matcap.net`—that way your session stays alive even if you close your laptop or VPN disconnects.
+The easiest way to work in Clover on `141htaaprd5.matcap.net` is `clover workspace`—one command opens a 2-pane `tmux` workspace with **`clover chat` on the left** and a **live-refreshing agent/pool/leaderboard sidebar (`clover watch`) on the right** (which also auto-syncs any new skills or memory updates into your live chat every 2 seconds):
 
-### Start a new session
+```bash
+cd /flashdata/alee/alee/clover
+clover workspace --spec /flashdata/alee/alee/clover/examples/elan_nextgen_1d_spec.yaml
+```
+
+*(If you already have a `tmux` window open, running `clover workspace --spec ...` inside it splits the right-hand sidebar automatically and starts `clover chat` in your left pane.)*
+
+### Start chat-only (`clover chat`) if you prefer a single pane
 ```bash
 # 1. Open (or reattach to) a tmux session named "clover":
 tmux new -A -s clover

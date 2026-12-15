@@ -715,6 +715,7 @@ class Orchestrator:
             store=self.store,
             skills_root=self.skills_root,
             memory_file=self.memory_file,
+            context_cfg=self.config.get("context"),
         )
 
     def _enforce_locked_hashes(

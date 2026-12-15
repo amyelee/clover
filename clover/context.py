@@ -10,6 +10,7 @@ Discovers:
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,10 @@ DEFAULT_CONTEXT_CFG: dict[str, Any] = {
         str(CLOVER_ROOT / "memory" / "CLOVER_MEMORY.md"),
     ],
     "skills_manifests": [str(Path.home() / ".gemini" / "config" / "skills.json")],
-    "skill_dirs": [str(CLOVER_ROOT / "skills")],
+    "skill_dirs": [
+        str(CLOVER_ROOT / "skills"),
+        str(Path.home() / ".gemini" / "config" / "skills"),
+    ],
     "max_rule_bytes": 24_000,
 }
 
@@ -240,3 +244,86 @@ def render_system_bundle(
             parts.append(sec.strip())
 
     return "\n\n---\n\n".join(parts) + "\n"
+
+
+def write_operator_prompt(
+    *,
+    store: Any,
+    rendered_dir: Path,
+    cwd: str | Path,
+    spec_path: str | Path | None = None,
+    context_cfg: dict[str, Any] | None = None,
+) -> tuple[Path, str, bool]:
+    """Render operator_<project>.md atomically and save sidecar metadata for live refresh."""
+    target_cwd = Path(cwd).resolve()
+    op_role = (CLOVER_ROOT / "prompts" / "operator.md").read_text()
+    extra: list[str] = []
+    proj_name = "quant"
+    resolved_spec: str | None = None
+
+    if spec_path and Path(spec_path).is_file():
+        sp = Path(spec_path).resolve()
+        resolved_spec = str(sp)
+        raw_spec = sp.read_text()
+        parsed = yaml.safe_load(raw_spec) or {}
+        proj_name = str(parsed.get("project_id") or proj_name)
+        extra.append(f"## Active Project Spec (`{_clean_path(sp)}`)\n```yaml\n{raw_spec.strip()}\n```")
+        proj_notes = store.list_tickets(project=proj_name, kind="learn")
+        if proj_notes:
+            lines = ["## Recorded Project Learnings"] + [f"- {n['body']}" for n in proj_notes[-20:]]
+            extra.append("\n".join(lines))
+
+    rendered = render_system_bundle(
+        role_markdown=op_role,
+        cwd=target_cwd,
+        context_cfg=context_cfg,
+        extra_sections=extra,
+    )
+    rendered_dir.mkdir(parents=True, exist_ok=True)
+    prompt_file = rendered_dir / f"operator_{proj_name}.md"
+    meta_file = rendered_dir / f"operator_{proj_name}.meta.json"
+
+    meta = {"project": proj_name, "cwd": str(target_cwd), "spec_path": resolved_spec}
+    meta_json = json.dumps(meta, indent=2) + "\n"
+    if not meta_file.is_file() or meta_file.read_text(errors="replace") != meta_json:
+        meta_tmp = meta_file.with_suffix(".json.tmp")
+        meta_tmp.write_text(meta_json)
+        os.replace(meta_tmp, meta_file)
+
+    changed = not prompt_file.is_file() or prompt_file.read_text(errors="replace") != rendered
+    if changed:
+        tmp = prompt_file.with_suffix(".md.tmp")
+        tmp.write_text(rendered)
+        os.replace(tmp, prompt_file)
+
+    return prompt_file, proj_name, changed
+
+
+def refresh_rendered_prompts(
+    *,
+    store: Any,
+    rendered_dir: Path,
+    context_cfg: dict[str, Any] | None = None,
+) -> list[Path]:
+    """Re-render active operator_*.md files when skills, memory, rules, or learnings change."""
+    if not rendered_dir.is_dir():
+        return []
+    updated: list[Path] = []
+    for meta_file in sorted(rendered_dir.glob("operator_*.meta.json")):
+        try:
+            meta = json.loads(meta_file.read_text())
+            cwd = meta.get("cwd")
+            if not cwd or not Path(cwd).is_dir():
+                continue
+            prompt_file, _, changed = write_operator_prompt(
+                store=store,
+                rendered_dir=rendered_dir,
+                cwd=cwd,
+                spec_path=meta.get("spec_path"),
+                context_cfg=context_cfg,
+            )
+            if changed:
+                updated.append(prompt_file)
+        except Exception:
+            continue
+    return updated

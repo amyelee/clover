@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-from clover.context import CLOVER_ROOT
+from clover.context import CLOVER_ROOT, refresh_rendered_prompts
 from clover.store import Store
 
 CT = ZoneInfo("America/Chicago")
@@ -90,6 +90,7 @@ def apply_curate_output(
     skills_root: Path | None = None,
     memory_file: Path | None = None,
     state_dir: Path | None = None,
+    context_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate and apply curated skill creations/patches and capped memory bullets."""
     s_root = (skills_root or (CLOVER_ROOT / "skills")).resolve()
@@ -153,10 +154,25 @@ def apply_curate_output(
     for lid in curate_out.get("skipped_learning_ids") or []:
         store.close_ticket(lid, resolution="skipped_noise", actor="curator")
 
+    effective_ctx = dict(context_cfg or {})
+    if skills_root is not None:
+        effective_ctx["skill_dirs"] = [str(s_root)]
+    if memory_file is not None:
+        effective_ctx["global_rules"] = [
+            str(Path.home() / ".gemini" / "config" / "GEMINI.md"),
+            str(mem_path),
+        ]
+    refreshed = refresh_rendered_prompts(
+        store=store,
+        rendered_dir=Path(st_dir) / "rendered",
+        context_cfg=effective_ctx,
+    )
+
     return {
         "skills_written": written_skills,
         "memory_updated": memory_updated,
         "applied_count": len(curate_out.get("applied_learning_ids") or []),
         "skipped_count": len(curate_out.get("skipped_learning_ids") or []),
         "curator_ledger": str(curator_ledger),
+        "prompts_refreshed": [str(p) for p in refreshed],
     }

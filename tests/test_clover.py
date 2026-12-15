@@ -13,8 +13,14 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-from clover.cli import build_chat_launch
-from clover.context import discover_context, render_system_bundle
+from clover.cli import build_chat_launch, format_watch_frame, main as clover_main
+from clover.context import (
+    discover_context,
+    refresh_rendered_prompts,
+    render_system_bundle,
+    write_operator_prompt,
+)
+from clover.curator import apply_curate_output
 from clover.orchestrator import Orchestrator, format_leaderboard
 from clover.runners import check_prd3_blackout
 from clover.store import Store
@@ -328,6 +334,91 @@ class TestCloverHarness(unittest.TestCase):
             model="o3",
         )
         self.assertIn('experimental_instructions_file="/tmp/op.md"', codex_argv)
+
+    def test_05_live_prompt_refresh_and_watch_sidebar(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="clover_live_") as tmp:
+            root = Path(tmp)
+            db_path = root / "state" / "clover.db"
+            rendered_dir = db_path.parent / "rendered"
+            skills_dir = root / "skills"
+            mem_file = root / "CLOVER_MEMORY.md"
+            spec_file = root / "spec.yaml"
+            spec_file.write_text(yaml.safe_dump({"project_id": "elan_nextgen_1d", "research_dir": str(root)}))
+
+            ctx_cfg = {
+                "global_rules": [str(mem_file)],
+                "skills_manifests": [],
+                "skill_dirs": [str(skills_dir)],
+                "max_rule_bytes": 24_000,
+            }
+            store = Store(str(db_path))
+            prompt_file, proj, changed = write_operator_prompt(
+                store=store,
+                rendered_dir=rendered_dir,
+                cwd=root,
+                spec_path=spec_file,
+                context_cfg=ctx_cfg,
+            )
+            self.assertTrue(changed)
+            self.assertEqual(proj, "elan_nextgen_1d")
+            self.assertNotIn("vrp-pit-skill", prompt_file.read_text())
+
+            # Curating a new skill + memory bullet automatically refreshes operator_elan_nextgen_1d.md
+            lid = store.create_ticket(
+                project="elan_nextgen_1d",
+                kind="learn",
+                title="IAP unrevised",
+                body="Use IAP instead of VIX for 14:40 CT.",
+            )
+            cur_res = apply_curate_output(
+                curate_out={
+                    "skill_updates": [
+                        {
+                            "skill_name": "vrp-pit-skill",
+                            "description": "Pre-14:40 CT VRP rules.",
+                            "body_markdown": "# VRP Rules\nUse IAP.",
+                            "source_learning_ids": [lid],
+                        }
+                    ],
+                    "memory_bullets": ["IAP is the unrevised 15:00 VIX bar."],
+                    "applied_learning_ids": [lid],
+                    "skipped_learning_ids": [],
+                },
+                store=store,
+                skills_root=skills_dir,
+                memory_file=mem_file,
+                context_cfg=ctx_cfg,
+            )
+            self.assertEqual(len(cur_res["prompts_refreshed"]), 1)
+            refreshed_text = prompt_file.read_text()
+            self.assertIn("vrp-pit-skill", refreshed_text)
+            self.assertIn("IAP is the unrevised 15:00 VIX bar.", refreshed_text)
+
+            # Direct creation of a new SKILL.md on disk is also picked up by refresh_rendered_prompts
+            direct_skill = skills_dir / "direct-edit-skill" / "SKILL.md"
+            direct_skill.parent.mkdir(parents=True, exist_ok=True)
+            direct_skill.write_text("---\nname: direct-edit-skill\ndescription: Added directly.\n---\n\nBody.\n")
+            updated_files = refresh_rendered_prompts(store=store, rendered_dir=rendered_dir, context_cfg=ctx_cfg)
+            self.assertEqual(updated_files, [prompt_file])
+            self.assertIn("direct-edit-skill", prompt_file.read_text())
+            # Idempotent second call touches nothing
+            self.assertEqual(refresh_rendered_prompts(store=store, rendered_dir=rendered_dir, context_cfg=ctx_cfg), [])
+
+            # Verify watch frame rendering and workspace --dry-run
+            frame = format_watch_frame(
+                store=store,
+                cfg={"pools": {"scout": {"concurrency": 12}}, "context": ctx_cfg, "curator": {"memory_file": str(mem_file)}},
+                cwd=root,
+                project="elan_nextgen_1d",
+                ledger_path=str(root / "empty_ledger.jsonl"),
+                last_sync_at="20:30:00",
+            )
+            self.assertIn("CLOVER LIVE | elan_nextgen_1d", frame)
+            self.assertIn("Auto-sync: synced 20:30:00", frame)
+            store.close()
+
+            rc = clover_main(["--db", str(db_path), "workspace", "--spec", str(spec_file), "--dry-run"])
+            self.assertEqual(rc, 0)
 
 
 if __name__ == "__main__":
