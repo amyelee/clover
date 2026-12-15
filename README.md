@@ -2,7 +2,10 @@
 
 Standalone, high-parallelism multi-agent quant research & backtesting harness on `141htaaprd5.matcap.net` (`/flashdata/alee/alee/clover`), inspired by [`gfx-labs/jobshop`](https://github.com/gfx-labs/jobshop) and free of IDE lock-in.
 
-> **Step-by-step usage, `tmux` + `clover chat` workflow, and command reference:** see [USER_GUIDE.md](USER_GUIDE.md).
+> **Documentation:**
+> - [How Clover Works](docs/HOW_CLOVER_WORKS.md) — architecture flow, model-by-task routing (Gemini + Claude + Codex) with research sources, memory/skill sync, and plain-English glossary (ACP, MCP, PIT, `(k, N)` plateaus).
+> - [Quick-Start Guide](docs/QUICK_START.md) — short, human-readable cheat sheet for launching `clover workspace` and everyday CLI commands.
+> - [Full User Guide](USER_GUIDE.md) — detailed walkthrough and configuration tuning.
 
 ## Architecture Highlights
 
