@@ -98,7 +98,9 @@ def format_watch_frame(
         for s in active_steps[:8]:
             elapsed = max(0, int((cur_ms - int(s.get("updated_at") or cur_ms)) / 1000))
             vid = s["fields"].get("variant_id") or s["title"][:24]
-            lines.append(f"  > {s['pool']}: {vid} ({elapsed}s)")
+            ag = s["fields"].get("build_agent") if s["pool"] == "build" else (pools_cfg.get(s["pool"]) or {}).get("agent")
+            ag_tag = f" [{ag}]" if ag else ""
+            lines.append(f"  > {s['pool']}{ag_tag}: {vid} ({elapsed}s)")
     else:
         lines.append("  (no active workers right now)")
 
@@ -154,7 +156,7 @@ def build_chat_launch(
     continue_last: bool = False,
     add_dirs: list[str] | None = None,
 ) -> list[str]:
-    """Construct the interactive CLI argv for `clover chat` (`claude` or `codex`)."""
+    """Construct the interactive CLI argv for `clover chat` (`claude`, `gemini`/`agy`, or `codex`)."""
     if provider == "claude":
         argv = [
             "claude",
@@ -178,6 +180,21 @@ def build_chat_launch(
                 argv.extend(["--resume", resume])
         return argv
 
+    if provider in ("gemini", "agy"):
+        argv = ["agy"]
+        if model:
+            argv.extend(["--model", model])
+        seen_dirs: set[str] = set()
+        for d in [str(cwd), *(add_dirs or [])]:
+            if d not in seen_dirs:
+                seen_dirs.add(d)
+                argv.extend(["--add-dir", d])
+        if continue_last:
+            argv.append("--continue")
+        elif resume:
+            argv.extend(["--conversation", resume])
+        return argv
+
     if provider == "codex":
         if continue_last or resume is not None:
             argv = ["codex", "resume"]
@@ -192,7 +209,9 @@ def build_chat_launch(
             argv.extend(["-m", model])
         return argv
 
-    raise ValueError(f"unsupported interactive chat provider {provider!r} (use 'claude' or 'codex')")
+    raise ValueError(
+        f"unsupported interactive chat provider {provider!r} (use 'gemini', 'claude', or 'codex')"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -206,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_chat = sub.add_parser("chat", help="Start interactive Lead Researcher/Operator chat with rules & skills")
-    p_chat.add_argument("--provider", choices=["claude", "codex"], default="claude")
+    p_chat.add_argument("--provider", choices=["gemini", "claude", "codex", "agy"], default="gemini")
     p_chat.add_argument("--model", default=None, help="Optional model alias (e.g. opus, sonnet, o3)")
     p_chat.add_argument("--spec", default=None, help="Optional project_spec.yaml to attach")
     p_chat.add_argument("--cwd", default=None, help="Working directory for the session (default: current dir)")
@@ -215,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     p_chat.add_argument("--dry-run", action="store_true", help="Render prompt and print launch argv without exec")
 
     p_ws = sub.add_parser("workspace", help="Launch 2-pane tmux workspace (clover chat + live agent sidebar)")
-    p_ws.add_argument("--provider", choices=["claude", "codex"], default="claude")
+    p_ws.add_argument("--provider", choices=["gemini", "claude", "codex", "agy"], default="gemini")
     p_ws.add_argument("--model", default=None, help="Optional model alias (e.g. opus, sonnet, o3)")
     p_ws.add_argument("--spec", default=None, help="Optional project_spec.yaml to attach")
     p_ws.add_argument("--cwd", default=None, help="Working directory for the session (default: current dir)")
@@ -373,13 +392,18 @@ def main(argv: list[str] | None = None) -> int:
             venv_bin = str(Path(sys.executable).resolve().parent)
             env["PATH"] = f"{venv_bin}:{env['PATH']}"
 
+            launch_cwd = (
+                rendered_dir / f"agy_{proj_name}"
+                if args.provider in ("gemini", "agy")
+                else target_cwd
+            )
             if args.dry_run:
                 print(f"Rendered system prompt: {prompt_file} ({len(prompt_file.read_text())} chars)")
-                print(f"Launch cwd: {target_cwd}")
+                print(f"Launch cwd: {launch_cwd}")
                 print(f"Launch argv: {' '.join(launch_argv)}")
                 return 0
 
-            os.chdir(target_cwd)
+            os.chdir(launch_cwd)
             os.execvpe(launch_argv[0], launch_argv, env)
 
         if args.cmd == "watch":

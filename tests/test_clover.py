@@ -420,6 +420,100 @@ class TestCloverHarness(unittest.TestCase):
             rc = clover_main(["--db", str(db_path), "workspace", "--spec", str(spec_file), "--dry-run"])
             self.assertEqual(rc, 0)
 
+    def test_06_gemini_agy_adapter_and_multi_model_routing(self) -> None:
+        gemini_argv = build_chat_launch(
+            provider="gemini",
+            cwd=Path("/flashdata/alee/alee/clover"),
+            rendered_prompt_path=Path("/tmp/op.md"),
+            model="gemini-pro",
+            continue_last=True,
+            add_dirs=["/flashdata/alee"],
+        )
+        self.assertEqual(gemini_argv[0], "agy")
+        self.assertIn("--model", gemini_argv)
+        self.assertIn("--continue", gemini_argv)
+        self.assertIn("/flashdata/alee/alee/clover", gemini_argv)
+
+        with tempfile.TemporaryDirectory(prefix="clover_agy_test_") as tmp:
+            root = Path(tmp)
+            fake_agy = root / "fake_agy"
+            fake_agy.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "args = sys.argv[1:]\n"
+                "assert '-p' in args and '--output-format' in args and '--json-schema' in args\n"
+                "settings = json.loads(args[args.index('--settings') + 1])\n"
+                "assert 'write_file(/htaa)' in settings['permissions']['deny']\n"
+                "print(json.dumps({'structured_output': {\n"
+                "  'angle': 'VRP', 'existing_overlap': 'none',\n"
+                "  'candidates': [{\n"
+                "    'variant_id': 'gem_cand_1', 'feature_family': 'vrp',\n"
+                "    'title': 'Gemini VRP', 'definition_and_formula': 'IAP^2 - RV',\n"
+                "    'source_and_path': '/hi/taa_files/htus.csv', 'pit_and_lag_rule': '14:40 CT',\n"
+                "    'role': 'regime', 'priority': 'high', 'data_changed': True\n"
+                "  }]\n"
+                "}}))\n"
+            )
+            fake_agy.chmod(0o755)
+
+            spec_file = root / "spec.yaml"
+            spec_file.write_text(
+                yaml.safe_dump(
+                    {
+                        "project_id": "elan_nextgen_1d",
+                        "research_dir": str(root / "res"),
+                        "target": {"name": "fexerp", "horizon_days": 1},
+                        "decision_clock": {"time_ct": "14:40"},
+                    }
+                )
+            )
+            store = Store(str(root / "clover.db"))
+            cfg = {
+                "agents": {
+                    "gemini-scout": {"provider": "gemini", "bin": str(fake_agy), "effort": "medium"},
+                    "opus-build": {"provider": "mock"},
+                    "gemini-build": {"provider": "mock"},
+                    "codex-audit": {"provider": "mock"},
+                },
+                "pools": {
+                    "scout": {"concurrency": 2, "agent": "gemini-scout"},
+                    "build": {"concurrency": 2, "agents": ["opus-build", "gemini-build"], "agent": "opus-build"},
+                    "audit": {"concurrency": 2, "agent": "codex-audit"},
+                    "py-backtest": {"concurrency": 1},
+                    "r-backtest": {"concurrency": 1},
+                    "summarize": {"concurrency": 1, "agent": "opus-build"},
+                    "curate": {"concurrency": 1, "agent": "opus-build"},
+                },
+                "curator": {"auto_curate": False},
+            }
+            orch = Orchestrator(
+                store=store,
+                config=cfg,
+                prompts_dir=REPO_ROOT / "prompts",
+                ledger_path=str(root / "ledger.jsonl"),
+                mock_handler=lambda k, p, c: {},
+            )
+            # 1. Run real subprocess test through _run_agy
+            camp = orch.enqueue_scout_fanout(spec_path=str(spec_file), angles=["VRP"])
+            asyncio.run(orch.run_until_idle())
+            scouts = store.list_tickets(kind="step")
+            self.assertEqual(scouts[0]["output"]["candidates"][0]["variant_id"], "gem_cand_1")
+
+            # 2. Verify round-robin + explicit per-variant agent override on sweep enqueue
+            orch.enqueue_sweep(
+                spec_path=str(spec_file),
+                variants=[
+                    {"variant_id": "v1", "feature_family": "f", "spec": "s1"},
+                    {"variant_id": "v2", "feature_family": "f", "spec": "s2"},
+                    {"variant_id": "v3", "feature_family": "f", "spec": "s3", "agent": "gemini-build"},
+                ],
+            )
+            runs = {r["fields"]["variant_id"]: r["fields"]["build_agent"] for r in store.list_tickets(kind="run")}
+            self.assertEqual(runs["v1"], "opus-build")
+            self.assertEqual(runs["v2"], "gemini-build")
+            self.assertEqual(runs["v3"], "gemini-build")
+            store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

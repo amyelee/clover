@@ -26,18 +26,20 @@ CT = ZoneInfo("America/Chicago")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "agents": {
+        "gemini-deep": {"provider": "gemini", "effort": "high"},
+        "gemini-fast": {"provider": "gemini", "effort": "medium"},
         "claude-fast": {"provider": "claude", "model": "sonnet", "max_turns": 25},
         "claude-deep": {"provider": "claude", "model": "opus", "max_turns": 35},
         "codex-audit": {"provider": "codex", "max_turns": 30},
         "mock": {"provider": "mock"},
     },
     "pools": {
-        "scout": {"concurrency": 10, "agent": "claude-fast"},
-        "build": {"concurrency": 6, "agent": "claude-deep"},
+        "scout": {"concurrency": 10, "agent": "gemini-fast"},
+        "build": {"concurrency": 6, "agents": ["claude-deep", "gemini-deep"], "agent": "claude-deep"},
         "audit": {"concurrency": 6, "agent": "codex-audit"},
         "py-backtest": {"concurrency": 4},
         "r-backtest": {"concurrency": 2},
-        "summarize": {"concurrency": 6, "agent": "claude-fast"},
+        "summarize": {"concurrency": 6, "agent": "gemini-fast"},
         "curate": {"concurrency": 1, "agent": "claude-deep"},
     },
     "curator": {
@@ -200,7 +202,7 @@ class Orchestrator:
             if r["status"] in ("open", "in_progress", "waiting")
         }
 
-        for v in variants:
+        for idx, v in enumerate(variants):
             vid = str(v["variant_id"])
             if vid in active_vids:
                 continue
@@ -211,6 +213,11 @@ class Orchestrator:
             priority = int(v.get("priority", 2))
             data_changed = bool(v.get("data_changed", True))
             trial_status = str(v.get("trial_status", "valid_trial"))
+            build_agent = self._select_pool_agent(
+                self.config["pools"]["build"],
+                index_hint=idx,
+                override=v.get("agent"),
+            )
 
             variant_dir = research_dir / "variants" / vid
             variant_dir.mkdir(parents=True, exist_ok=True)
@@ -225,6 +232,7 @@ class Orchestrator:
                 "data_changed": data_changed,
                 "max_fix_rounds": max_fix_rounds,
                 "trial_status_hint": trial_status,
+                "build_agent": build_agent,
             }
 
             run_id = self.store.create_ticket(
@@ -412,6 +420,21 @@ class Orchestrator:
             if children and all(c["status"] == "closed" for c in children):
                 self.store.close_ticket(camp["id"], resolution="done")
 
+    def _select_pool_agent(
+        self,
+        pool_cfg: dict[str, Any],
+        *,
+        index_hint: int = 0,
+        override: str | None = None,
+    ) -> str:
+        """Pick per-variant override, round-robin from `agents` list, or fallback to `agent`."""
+        if override:
+            return str(override)
+        agents_list = pool_cfg.get("agents")
+        if isinstance(agents_list, list) and agents_list:
+            return str(agents_list[index_hint % len(agents_list)])
+        return str(pool_cfg["agent"])
+
     async def _execute_claimed_step(self, ticket: dict[str, Any], pool_name: str) -> str:
         fields = ticket["fields"]
         step_kind = fields["step_kind"]
@@ -440,9 +463,13 @@ class Orchestrator:
                     f"{shared_digest}\n"
                     f"Task specification:\n{ticket['body']}\n"
                 )
+                chosen_builder = self._select_pool_agent(
+                    pool_cfg,
+                    override=fields.get("build_agent"),
+                )
                 out = await self.runner.run_step(
                     step_kind="build",
-                    agent_name=pool_cfg["agent"],
+                    agent_name=chosen_builder,
                     prompt=prompt,
                     cwd=str(variant_dir),
                     add_dirs=[str(Path(spec["research_dir"]).resolve())],
@@ -474,9 +501,13 @@ class Orchestrator:
                     f"- Entrypoint command: {build_out.get('entrypoint_command', '')}\n"
                     f"- Audit tier: {tier_line}\n"
                 )
+                chosen_auditor = self._select_pool_agent(
+                    pool_cfg,
+                    override=fields.get("audit_agent"),
+                )
                 audit_out = await self.runner.run_step(
                     step_kind="audit",
-                    agent_name=pool_cfg["agent"],
+                    agent_name=chosen_auditor,
                     prompt=audit_prompt,
                     cwd=str(variant_dir),
                     add_dirs=[str(Path(spec["research_dir"]).resolve())],
@@ -584,7 +615,7 @@ class Orchestrator:
                 )
                 sum_out = await self.runner.run_step(
                     step_kind="summarize",
-                    agent_name=pool_cfg["agent"],
+                    agent_name=self._select_pool_agent(pool_cfg),
                     prompt=sum_prompt,
                     cwd=str(variant_dir),
                     add_dirs=[str(Path(spec["research_dir"]).resolve())],
@@ -747,7 +778,7 @@ class Orchestrator:
         )
         return await self.runner.run_step(
             step_kind="scout",
-            agent_name=pool_cfg["agent"],
+            agent_name=self._select_pool_agent(pool_cfg),
             prompt=prompt,
             cwd=str(research_dir),
             write_allowed=False,

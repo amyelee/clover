@@ -296,6 +296,26 @@ def write_operator_prompt(
         tmp.write_text(rendered)
         os.replace(tmp, prompt_file)
 
+    # Also maintain a clean agy/Gemini session directory with Clover's operator role,
+    # CLOVER_MEMORY.md, spec, and learnings (agy already loads ~/.gemini/config/GEMINI.md
+    # and ~/.gemini/config/skills.json natively).
+    agy_dir = rendered_dir / f"agy_{proj_name}"
+    agy_dir.mkdir(parents=True, exist_ok=True)
+    agy_sections = [op_role.strip()]
+    mem_path = CLOVER_ROOT / "memory" / "CLOVER_MEMORY.md"
+    for raw_rule in (context_cfg or {}).get("global_rules") or [str(mem_path)]:
+        rp = Path(raw_rule).expanduser()
+        if rp.name == "CLOVER_MEMORY.md" and rp.is_file():
+            agy_sections.append(f"## Clover Shared Memory (`{_clean_path(rp)}`)\n{rp.read_text(errors='replace').strip()}")
+            break
+    agy_sections.extend(extra)
+    agy_gemini_md = agy_dir / "GEMINI.md"
+    agy_text = "\n\n---\n\n".join(s for s in agy_sections if s.strip()) + "\n"
+    if not agy_gemini_md.is_file() or agy_gemini_md.read_text(errors="replace") != agy_text:
+        agy_tmp = agy_gemini_md.with_suffix(".md.tmp")
+        agy_tmp.write_text(agy_text)
+        os.replace(agy_tmp, agy_gemini_md)
+
     return prompt_file, proj_name, changed
 
 

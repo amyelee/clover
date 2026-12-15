@@ -1,7 +1,16 @@
-# Clover Pool & Multi-Agent Configuration (141htaaprd5.matcap.net)
-# Mix providers across build vs. audit to eliminate single-model blind spots.
+# Clover 3-Provider Multi-Agent Configuration (141htaaprd5.matcap.net)
+# Combines Gemini (`agy`), Claude (`claude`), and Codex (`codex`) by role strength:
+#   - Planning & Scouts: Gemini (1M+ context + algorithmic synthesis)
+#   - Implementation (`build`): Claude Opus + Gemini round-robin (or per-variant `agent:` override)
+#   - Adversarial PIT & Code Review (`audit`): Codex (strict cross-vendor verification)
 
 agents:
+  gemini-deep:
+    provider: gemini
+    effort: high
+  gemini-fast:
+    provider: gemini
+    effort: medium
   claude-fast:
     provider: claude
     model: sonnet
@@ -13,23 +22,22 @@ agents:
   codex-audit:
     provider: codex
     max_turns: 30
-  # Optional custom CLI wrapper (e.g., Gemini CLI or Python google-genai script):
-  # gemini-pro:
-  #   provider: command
-  #   command: ["python3", "/flashdata/alee/alee/clover/examples/gemini_adapter.py"]
 
 pools:
-  # High-concurrency read-only discovery fan-out
+  # High-concurrency read-only discovery fan-out (Gemini fast, 1M+ context)
   scout:
     concurrency: 12
-    agent: claude-fast
+    agent: gemini-fast
 
-  # Parallel variant builders (isolated per <research_dir>/variants/<variant_id>/)
+  # Parallel variant builders: alternates Claude Opus & Gemini (or set `agent:` per variant in sweep YAML)
   build:
     concurrency: 8
+    agents:
+      - claude-deep
+      - gemini-deep
     agent: claude-deep
 
-  # Independent fresh-session PIT & look-ahead gate (cross-model via codex-audit or claude-deep)
+  # Independent fresh-session PIT & look-ahead gate (Codex cross-vendor review)
   audit:
     concurrency: 8
     agent: codex-audit
@@ -43,7 +51,7 @@ pools:
   # Parallel post-backtest scorecard extraction
   summarize:
     concurrency: 8
-    agent: claude-fast
+    agent: gemini-fast
 
   # Automatic post-sweep skill & memory curator
   curate:

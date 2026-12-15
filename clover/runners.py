@@ -1,4 +1,4 @@
-"""Agent CLI adapters (claude, codex, command, mock), boundary guards, and backtest executors."""
+"""Agent CLI adapters (claude, gemini/agy, codex, command, mock), boundary guards, and backtest executors."""
 
 from __future__ import annotations
 
@@ -164,6 +164,19 @@ class AgentRunner:
                     log_path=log_path,
                     timeout_sec=timeout_sec,
                 )
+        elif provider in ("gemini", "agy"):
+            result = await self._run_agy(
+                cfg=cfg,
+                role_text=rendered_system,
+                prompt=prompt,
+                schema=schema,
+                cwd=cwd,
+                add_dirs=add_dirs or [],
+                write_allowed=write_allowed,
+                allow_bash_in_readonly=allow_bash_in_readonly,
+                log_path=log_path,
+                timeout_sec=timeout_sec,
+            )
         elif provider == "codex":
             result = await self._run_codex(
                 cfg=cfg,
@@ -322,6 +335,98 @@ class AgentRunner:
                     f"codex exited with code {rc}: {stderr_str[:400] or stdout_str[:400]}"
                 )
             return json.loads(out_path.read_text())
+
+    async def _run_agy(
+        self,
+        *,
+        cfg: dict[str, Any],
+        role_text: str,
+        prompt: str,
+        schema: dict[str, Any],
+        cwd: str,
+        add_dirs: list[str],
+        write_allowed: bool,
+        allow_bash_in_readonly: bool,
+        log_path: Path | None,
+        timeout_sec: int,
+    ) -> dict[str, Any]:
+        """Antigravity CLI (`agy`) adapter for Gemini models in headless print mode."""
+        base_denies = [
+            "write_file(/htaa)",
+            "write_file(/hi)",
+            "write_file(/public)",
+            "write_file(/home/alee/.hermes)",
+            "command(sudo)",
+            "command(crontab)",
+            "command(git push)",
+            "command(git reset --hard)",
+            "command(rm -rf)",
+        ]
+        if write_allowed:
+            settings_obj: dict[str, Any] = {
+                "agentMode": "accept-edits",
+                "toolPermission": "always-proceed",
+                "allowNonWorkspaceAccess": True,
+                "permissions": {
+                    "allow": [f"write_file({cwd})"],
+                    "deny": base_denies,
+                },
+            }
+        else:
+            ro_denies = [*base_denies, "write_file(/)"]
+            if not allow_bash_in_readonly:
+                ro_denies.append("command(*)")
+            settings_obj = {
+                "agentMode": "plan",
+                "toolPermission": "always-proceed",
+                "allowNonWorkspaceAccess": True,
+                "permissions": {"deny": ro_denies},
+            }
+
+        with tempfile.TemporaryDirectory(prefix="clover_agy_") as tmp:
+            schema_path = Path(tmp) / "schema.json"
+            schema_path.write_text(json.dumps(schema))
+
+            combined_prompt = f"{role_text}\n\n---\n\n{prompt}" if role_text else prompt
+            argv = [
+                cfg.get("bin", "agy"),
+                "-p",
+                combined_prompt,
+                "--output-format",
+                "json",
+                "--json-schema",
+                str(schema_path),
+                "--settings",
+                json.dumps(settings_obj),
+            ]
+            if cfg.get("model"):
+                argv.extend(["--model", str(cfg["model"])])
+            if cfg.get("effort"):
+                argv.extend(["--effort", str(cfg["effort"])])
+            for d in add_dirs:
+                argv.extend(["--add-dir", d])
+
+            rc, stdout_str, stderr_str = await _exec_subprocess(
+                argv,
+                cwd=cwd,
+                timeout_sec=timeout_sec,
+                log_path=log_path,
+            )
+            if rc != 0:
+                msg = (stderr_str or stdout_str)[:400]
+                if "sign in" in msg.lower() or "login" in msg.lower():
+                    raise RuntimeError(
+                        f"agy is not signed in on 141htaaprd5 — run 'agy login' once in your terminal ({msg})"
+                    )
+                raise RuntimeError(f"agy exited with code {rc}: {msg}")
+
+            envelope = json.loads(stdout_str)
+            structured = envelope.get("structured_output") if isinstance(envelope, dict) else None
+            if isinstance(structured, dict):
+                return structured
+            if isinstance(envelope, dict) and not validate_against_schema(envelope, schema):
+                return envelope
+            raise RuntimeError(f"agy returned no structured_output: {stdout_str[:400]}")
 
     async def _run_custom_command(
         self,

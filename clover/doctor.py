@@ -42,10 +42,22 @@ def run_doctor(db_path: str, cwd: str, context_cfg: dict[str, Any] | None = None
     nfs_warn = " [WARNING: move DB off NFS to local ext4!]" if on_nfs else " (local disk ok)"
     lines.append(f"[db]      {db_path} | journal_mode={mode}{nfs_warn} | open_learnings={open_learns}")
 
-    # 2. Agent & tooling CLIs
-    for bin_name in ("claude", "codex", "uv", "Rscript"):
+    # 2. Agent & tooling CLIs (Gemini/agy + Claude + Codex)
+    for bin_name in ("agy", "claude", "codex", "uv", "Rscript"):
         found = shutil.which(bin_name, path=env.get("PATH"))
         lines.append(f"[bin]     {bin_name:<8}: {found or 'NOT FOUND'}")
+
+    agy_bin = shutil.which("agy", path=env.get("PATH"))
+    if agy_bin:
+        agy_auth = subprocess.run(
+            [agy_bin, "login", "--status"],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        auth_txt = "signed in" if agy_auth.returncode == 0 else "NOT SIGNED IN (run `agy login` once)"
+        lines.append(f"[auth]    agy     : {auth_txt}")
 
     # 3. prd3 R SSH key check
     ssh_key = Path.home() / ".ssh" / "id_herb_prd3"

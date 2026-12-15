@@ -51,7 +51,11 @@ clover doctor
 The easiest way to work in Clover on `141htaaprd5.matcap.net` is `clover workspace`—one command opens a 2-pane `tmux` workspace with **`clover chat` on the left** and a **live-refreshing agent/pool/leaderboard sidebar (`clover watch`) on the right** (which also auto-syncs any new skills or memory updates into your live chat every 2 seconds):
 
 ```bash
+# One-time Gemini CLI sign-in on 141htaaprd5 (if `clover doctor` shows NOT SIGNED IN):
+agy login --no-browser
+
 cd /flashdata/alee/alee/clover
+# Defaults to Gemini (`--provider gemini`); pass `--provider claude` or `--provider codex` anytime:
 clover workspace --spec /flashdata/alee/alee/clover/examples/elan_nextgen_1d_spec.yaml
 ```
 
