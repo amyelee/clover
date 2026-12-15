@@ -521,6 +521,21 @@ def main(argv: list[str] | None = None) -> int:
                     env=env,
                 )
                 subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.0"], check=False, env=env)
+            else:
+                # If the existing left pane was launched with a different provider, swap it cleanly
+                p0_start = subprocess.run(
+                    ["tmux", "list-panes", "-t", f"{args.session}:0", "-F", "#{pane_index} #{pane_start_command}"],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                ).stdout.splitlines()
+                if p0_start and f"--provider {args.provider}" not in p0_start[0]:
+                    subprocess.run(
+                        ["tmux", "respawn-pane", "-k", "-t", f"{args.session}:0.0", "-c", str(target_cwd), chat_cmd],
+                        check=False,
+                        env=env,
+                    )
+                    subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.0"], check=False, env=env)
             os.execvpe("tmux", ["tmux", "attach-session", "-t", args.session], env)
 
         if args.cmd == "scout":
