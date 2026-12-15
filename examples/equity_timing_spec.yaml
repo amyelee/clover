@@ -1,0 +1,45 @@
+project_id: "spy_timing_1d"
+title: "Next-Gen Non-Linear 1-Day Equity Index Timing Model"
+research_dir: "~/research/spy_timing_1d"
+# Optional pointer to your local point-in-time data catalog:
+# data_catalog_path: "~/research/data_catalog/README.md"
+
+universe: ["SPY"]
+target:
+  name: "fwd_excess_ret_1d"
+  description: "1-day forward close-to-close total return minus daily T-bill rate, expanding-demeaned (lagged 1d) and expanding-winsorized at z=4"
+  horizon_days: 1
+
+decision_clock:
+  time_ct: "14:45"
+  timezone: "America/Chicago"
+  pit_notes:
+    - "All features at row t must be observable and unrevised on or before the decision clock on trading day t."
+    - "Use unrevised intraday snapshots or t-1 closes rather than t+1 revised vendor EOD series."
+    - "Lag any post-close EOD breadth or volume series by at least 1 trading day."
+
+engine:
+  mode: "standalone_locked"
+  pool: "py-backtest"
+  # Populate with the audited Phase-0 walk-forward engine & frozen target parquet once built:
+  locked_files: []
+  cache_or_snapshot_id: ""
+
+launch_policy:
+  mode: "orchestrator_auto_under_30m"
+  nice_prefix: "nice -n 19 ionice -c3"
+  max_minutes: 30
+
+benchmark:
+  incumbent_name: "linear_baseline_1d"
+  incumbent_signal_path: "~/research/spy_timing_1d/baseline/signals.parquet"
+  eras: ["2000/", "2010/", "2015/", "2015/2021", "2021/", "2024/"]
+  required_metrics:
+    - "osr2"
+    - "sharpe"
+    - "alpha_ann"
+    - "pct_rolling_2y_alpha_pos"
+    - "pct_rolling_2y_alpha_gt_3pct"
+    - "cor_incumbent_capgarch"
+    - "cor_incumbent_garch"
+    - "turnover"

@@ -1,0 +1,63 @@
+# Clover 3-Provider Multi-Agent Configuration
+# Combines Gemini (`agy`), Claude (`claude`), and Codex (`codex`) by role strength:
+#   - Planning & Scouts: Gemini (1M+ context + algorithmic synthesis)
+#   - Implementation (`build`): Claude Opus + Gemini round-robin (or per-variant `agent:` override)
+#   - Adversarial PIT & Code Review (`audit`): Codex (strict cross-vendor verification)
+
+agents:
+  gemini-deep:
+    provider: gemini
+    model: gemini-4-neon-high
+  gemini-fast:
+    provider: gemini
+    model: gemini-3.8-flash-high
+  claude-fast:
+    provider: claude
+    model: sonnet
+    max_turns: 25
+  claude-deep:
+    provider: claude
+    model: opus
+    max_turns: 35
+  codex-audit:
+    provider: codex
+    max_turns: 30
+
+pools:
+  # High-concurrency read-only discovery fan-out (Gemini fast, 1M+ context)
+  scout:
+    concurrency: 12
+    agent: gemini-fast
+
+  # Parallel variant builders: alternates Claude Opus & Gemini (or set `agent:` per variant in sweep YAML)
+  build:
+    concurrency: 8
+    agents:
+      - claude-deep
+      - gemini-deep
+    agent: claude-deep
+
+  # Independent fresh-session PIT & look-ahead gate (Codex cross-vendor review)
+  audit:
+    concurrency: 8
+    agent: codex-audit
+
+  # Throttled OS-only backtest pools (zero LLM token burn during execution)
+  py-backtest:
+    concurrency: 4
+  r-backtest:
+    concurrency: 2
+
+  # Parallel post-backtest scorecard extraction
+  summarize:
+    concurrency: 8
+    agent: gemini-fast
+
+  # Automatic post-sweep skill & memory curator
+  curate:
+    concurrency: 1
+    agent: claude-deep
+
+curator:
+  auto_curate: true
+  min_open_learnings: 3

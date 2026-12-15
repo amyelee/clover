@@ -1,0 +1,33 @@
+campaign_title: "Wave 1: Volatility Regime & Intraday Return Path"
+project_spec: "./examples/equity_timing_spec.yaml"
+
+variants:
+  - variant_id: "vrp_semivar_lgbm_21d"
+    feature_family: "vrp_semivar"
+    title: "Pre-Close Semi-Variance & VRP (LightGBM depth=2, 21d RV)"
+    priority: 1
+    data_changed: true
+    spec: |
+      Build a feature set combining pre-decision intraday upside/downside realized semi-variance ratio
+      (computed strictly before the decision clock) and Variance Risk Premium (IV^2 - RV_21d).
+      Train a shallow vol-weighted LightGBM (max_depth=2, strong leaf regularization) inside the
+      locked walk-forward engine, save scorecard JSON to results/scorecard.json, and verify zero look-ahead.
+
+  - variant_id: "vrp_semivar_lgbm_63d"
+    feature_family: "vrp_semivar"
+    title: "Pre-Close Semi-Variance & VRP (LightGBM depth=2, 63d RV neighbor)"
+    priority: 1
+    data_changed: true
+    spec: |
+      Plateau neighbor for vrp_semivar_lgbm_21d: identical pipeline using a 63-day realized-vol
+      horizon so the ledger evaluates parameter-plateau stability across the family.
+
+  - variant_id: "intraday_path_rff"
+    feature_family: "intraday_path"
+    title: "Overnight vs. Intraday Return Split interacted with Vol Term Structure (RFF Ridge)"
+    priority: 2
+    data_changed: true
+    spec: |
+      Compute overnight return (open / prev_close - 1) and pre-decision intraday return
+      (snapshot_price / open - 1), interact with implied-vol term-structure slope via
+      Random Fourier Features + vol-weighted Ridge inside the locked walk-forward engine.

@@ -1,0 +1,649 @@
+"""Command-line interface for Clover (`clover`)."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import datetime
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import yaml
+
+from clover.context import (
+    CLOVER_ROOT,
+    _clean_path,
+    discover_context,
+    refresh_rendered_prompts,
+    render_system_bundle,
+    write_operator_prompt,
+)
+from clover.doctor import run_doctor
+from clover.ledger import DEFAULT_LEDGER_PATH, read_ledger
+from clover.orchestrator import (
+    Orchestrator,
+    format_leaderboard,
+    load_clover_config,
+    load_project_spec,
+)
+from clover.runners import _augmented_env
+from clover.store import DEFAULT_DB_PATH, Store, now_ms
+
+CT = ZoneInfo("America/Chicago")
+
+
+def format_watch_frame(
+    *,
+    store: Store,
+    cfg: dict[str, Any],
+    cwd: Path,
+    project: str | None = None,
+    ledger_path: str = DEFAULT_LEDGER_PATH,
+    last_sync_at: str | None = None,
+) -> str:
+    """Render a compact live sidebar snapshot for `clover watch`."""
+    now_str = datetime.datetime.now(CT).strftime("%H:%M:%S CT")
+    ctx = discover_context(cwd, cfg.get("context"))
+    mem_path = Path(
+        (cfg.get("curator") or {}).get("memory_file") or (CLOVER_ROOT / "memory" / "CLOVER_MEMORY.md")
+    )
+    mem_chars = len(mem_path.read_text(errors="replace")) if mem_path.is_file() else 0
+    sync_tag = f"synced {last_sync_at}" if last_sync_at else "ON"
+
+    proj_label = project or "all-projects"
+    runs = store.list_tickets(project=project, kind="run")
+    steps = store.list_tickets(project=project, kind="step")
+    learns = store.list_tickets(project=project, kind="learn")
+    open_learns = sum(1 for n in learns if n["status"] == "open")
+
+    lines = [
+        f"=== CLOVER LIVE | {proj_label} | {now_str} ===",
+        f"Skills: {len(ctx['skills'])} | Rules: {len(ctx['rules'])} | Mem: {mem_chars}/4000c | Auto-sync: {sync_tag}",
+        (
+            f"Runs: {sum(r['status'] in ('open','in_progress') for r in runs)} active | "
+            f"{sum(r['status']=='closed' for r in runs)} done | "
+            f"{sum(r['status']=='needs_human' for r in runs)} human ({len(runs)} total)"
+        ),
+        "",
+        "[POOLS & ACTIVE AGENTS]",
+        f"{'Pool':<13} {'Run/Cap':>8} {'Queue':>6} {'Done':>6}",
+        "-" * 36,
+    ]
+
+    by_pool: dict[str, dict[str, int]] = {}
+    active_steps: list[dict[str, Any]] = []
+    for s in steps:
+        p = by_pool.setdefault(s["pool"], {"open": 0, "in_progress": 0, "needs_human": 0, "closed": 0})
+        p[s["status"]] = p.get(s["status"], 0) + 1
+        if s["status"] == "in_progress":
+            active_steps.append(s)
+
+    pools_cfg = cfg.get("pools") or {}
+    all_pools = list(pools_cfg.keys()) + [p for p in sorted(by_pool) if p not in pools_cfg]
+    for pname in all_pools:
+        cap = int((pools_cfg.get(pname) or {}).get("concurrency", 1))
+        cnt = by_pool.get(pname, {})
+        run_cap = f"{cnt.get('in_progress', 0)}/{cap}"
+        lines.append(f"{pname:<13} {run_cap:>8} {cnt.get('open', 0):>6} {cnt.get('closed', 0):>6}")
+
+    if active_steps:
+        cur_ms = now_ms()
+        for s in active_steps[:8]:
+            elapsed = max(0, int((cur_ms - int(s.get("updated_at") or cur_ms)) / 1000))
+            vid = s["fields"].get("variant_id") or s["title"][:24]
+            ag = s["fields"].get("build_agent") if s["pool"] == "build" else (pools_cfg.get(s["pool"]) or {}).get("agent")
+            ag_tag = f" [{ag}]" if ag else ""
+            lines.append(f"  > {s['pool']}{ag_tag}: {vid} ({elapsed}s)")
+    else:
+        lines.append("  (no active workers right now)")
+
+    lines.append("")
+    lines.append("[NEEDS ATTENTION]")
+    human_runs = [r for r in runs if r["status"] == "needs_human"]
+    if human_runs:
+        for r in human_runs[:5]:
+            reason = str(r["fields"].get("escalation_reason", "-"))[:46]
+            lines.append(f"  ! [{r['id']}] {r['fields'].get('variant_id', r['title'][:16])}: {reason}")
+    else:
+        lines.append("  None")
+
+    lines.append("")
+    lines.append("[TOP LEADERBOARD (Sharpe)]")
+    rows = [
+        r for r in read_ledger(ledger_path)
+        if (not project or r.get("project_id") == project) and r.get("trial_status") != "invalidated_bug"
+    ]
+    superseded = {r["supersedes"] for r in rows if r.get("supersedes")}
+    live_rows = [r for r in rows if r.get("id") not in superseded]
+    live_rows.sort(key=lambda r: float((r.get("metrics") or {}).get("sharpe", float("-inf"))), reverse=True)
+    if live_rows:
+        lines.append(f"  {'Variant':<18} {'Sharpe':>6} {'OSR2':>7} {'CorPrd':>6}")
+        for r in live_rows[:5]:
+            m = r.get("metrics") or {}
+            sh = f"{m['sharpe']:.2f}" if isinstance(m.get("sharpe"), (int, float)) else "-"
+            r2 = f"{m['osr2']:.4f}" if isinstance(m.get("osr2"), (int, float)) else "-"
+            cp = f"{m['cor_incumbent_capgarch']:.2f}" if isinstance(m.get("cor_incumbent_capgarch"), (int, float)) else "-"
+            lines.append(f"  {str(r.get('variant_id'))[:18]:<18} {sh:>6} {r2:>7} {cp:>6}")
+    else:
+        lines.append("  No completed trials yet.")
+
+    lines.append("")
+    lines.append(f"[RECENT LEARNINGS ({open_learns} open / {len(learns)} total)]")
+    if learns:
+        for n in learns[-3:]:
+            lines.append(f"  - {n['body'][:52]}")
+    else:
+        lines.append("  None yet.")
+
+    return "\n".join(lines)
+
+
+def build_chat_launch(
+    *,
+    provider: str,
+    cwd: Path,
+    rendered_prompt_path: Path,
+    model: str | None = None,
+    session_name: str | None = None,
+    resume: str | None = None,
+    continue_last: bool = False,
+    add_dirs: list[str] | None = None,
+) -> list[str]:
+    """Construct the interactive CLI argv for `clover chat` (`claude`, `gemini`/`agy`, or `codex`)."""
+    if provider == "claude":
+        argv = [
+            "claude",
+            "--append-system-prompt-file",
+            str(rendered_prompt_path),
+            "--system-prompt-snapshot",
+            "off",
+        ]
+        if model:
+            argv.extend(["--model", model])
+        if session_name:
+            argv.extend(["--name", session_name])
+        for d in add_dirs or []:
+            argv.extend(["--add-dir", d])
+        if continue_last:
+            argv.append("--continue")
+        elif resume is not None:
+            if resume == "":
+                argv.append("--resume")
+            else:
+                argv.extend(["--resume", resume])
+        return argv
+
+    if provider in ("gemini", "agy"):
+        argv = ["agy", "--model", model or "gemini-4-neon-high"]
+        seen_dirs: set[str] = set()
+        for d in [str(cwd), *(add_dirs or [])]:
+            if d not in seen_dirs:
+                seen_dirs.add(d)
+                argv.extend(["--add-dir", d])
+        if continue_last:
+            argv.append("--continue")
+        elif resume:
+            argv.extend(["--conversation", resume])
+        return argv
+
+    if provider == "codex":
+        if continue_last or resume is not None:
+            argv = ["codex", "resume"]
+            if continue_last or resume == "":
+                argv.append("--last")
+            else:
+                argv.append(resume)
+        else:
+            argv = ["codex", "-C", str(cwd)]
+        argv.extend(["-c", f'experimental_instructions_file="{rendered_prompt_path}"'])
+        if model:
+            argv.extend(["-m", model])
+        return argv
+
+    raise ValueError(
+        f"unsupported interactive chat provider {provider!r} (use 'gemini', 'claude', or 'codex')"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="clover",
+        description="Clover: Interactive Lead Operator + multi-agent quant research & backtest harness",
+    )
+    parser.add_argument("--db", default=DEFAULT_DB_PATH, help="Local ext4 SQLite DB path")
+    parser.add_argument("--config", default=None, help="Path to clover.yaml")
+    parser.add_argument("--ledger", default=DEFAULT_LEDGER_PATH, help="Experiment JSONL ledger path")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_chat = sub.add_parser("chat", help="Start interactive Lead Researcher/Operator chat with rules & skills")
+    p_chat.add_argument("--provider", choices=["gemini", "claude", "codex", "agy"], default="gemini")
+    p_chat.add_argument("--model", default=None, help="Optional model alias (e.g. opus, sonnet, o3)")
+    p_chat.add_argument("--spec", default=None, help="Optional project_spec.yaml to attach")
+    p_chat.add_argument("--cwd", default=None, help="Working directory for the session (default: current dir)")
+    p_chat.add_argument("--continue", dest="continue_last", action="store_true", help="Continue latest session")
+    p_chat.add_argument("--resume", nargs="?", const="", default=None, help="Resume session (picker or ID)")
+    p_chat.add_argument("--dry-run", action="store_true", help="Render prompt and print launch argv without exec")
+
+    p_ws = sub.add_parser("workspace", help="Launch 2-pane tmux workspace (clover chat + live agent sidebar)")
+    p_ws.add_argument("--provider", choices=["gemini", "claude", "codex", "agy"], default="gemini")
+    p_ws.add_argument("--model", default=None, help="Optional model alias (e.g. opus, sonnet, o3)")
+    p_ws.add_argument("--spec", default=None, help="Optional project_spec.yaml to attach")
+    p_ws.add_argument("--cwd", default=None, help="Working directory for the session (default: current dir)")
+    p_ws.add_argument("--continue", dest="continue_last", action="store_true", help="Continue latest session")
+    p_ws.add_argument("--resume", nargs="?", const="", default=None, help="Resume session (picker or ID)")
+    p_ws.add_argument("--session", default="clover", help="tmux session name (default: clover)")
+    p_ws.add_argument("--dry-run", action="store_true", help="Print tmux/chat commands without launching")
+
+    p_watch = sub.add_parser("watch", help="Live-refreshing agent/pool/leaderboard sidebar + auto-sync")
+    p_watch.add_argument("--project", default=None, help="Filter by project_id")
+    p_watch.add_argument("--spec", default=None, help="Optional project_spec.yaml to infer project_id")
+    p_watch.add_argument("--cwd", default=None, help="Directory to count active rules/skills from")
+    p_watch.add_argument("--interval", type=float, default=2.0, help="Refresh interval in seconds (default: 2.0)")
+    p_watch.add_argument("--once", action="store_true", help="Print a single snapshot frame and exit")
+
+    p_skills = sub.add_parser("skills", help="List active rule files and progressive-disclosure skills")
+    p_skills.add_argument("--cwd", default=None, help="Directory to resolve ancestor rules/skills from")
+
+    p_learn = sub.add_parser("learn", help="Record a durable project learning/pitfall note")
+    p_learn.add_argument("note", help="Concise learning or PIT finding")
+    p_learn.add_argument("--project", default="global", help="project_id (default: global)")
+
+    p_learnings = sub.add_parser("learnings", help="List recorded project learnings")
+    p_learnings.add_argument("--project", default=None, help="Filter by project_id")
+
+    p_recall = sub.add_parser("recall", help="Full-text search across runs, PIT probes, and learnings (FTS5)")
+    p_recall.add_argument("query", help="Keywords to search (e.g. 'release lag' or 'snapshot')")
+    p_recall.add_argument("--project", default=None, help="Optional project_id filter")
+
+    p_curate = sub.add_parser("curate", help="Distill open learnings into Clover skills and CLOVER_MEMORY.md")
+    p_curate.add_argument("--project", default=None, help="Optional project_id filter")
+
+    p_doc = sub.add_parser("doctor", help="Check SQLite WAL, CLIs, auth status, and configured mounts")
+    p_doc.add_argument("--cwd", default=None, help="Directory to check context rules/skills from")
+
+    p_scout = sub.add_parser("scout", help="Fan out read-only literature & data scouts in parallel")
+    p_scout.add_argument("--spec", required=True, help="Path to project_spec.yaml")
+    p_scout.add_argument("--angle", action="append", default=[], help="Scouting topic/angle (repeatable)")
+    p_scout.add_argument("--angles-file", help="YAML file listing scouting angles")
+    p_scout.add_argument("--out", help="Export discovered candidates to sweep YAML")
+    p_scout.add_argument("--enqueue-only", action="store_true", help="Enqueue without running workers now")
+
+    p_sweep = sub.add_parser("sweep", help="Enqueue (and optionally run) a batch hypothesis sweep")
+    p_sweep.add_argument("manifest", help="Path to campaign sweep YAML")
+    p_sweep.add_argument("--spec", help="Override project_spec.yaml path")
+    p_sweep.add_argument("--max-fix-rounds", type=int, default=2)
+    p_sweep.add_argument("--enqueue-only", action="store_true", help="Enqueue tickets without starting workers")
+
+    p_run = sub.add_parser("work", help="Start parallel worker pools to drain queued campaigns/sweeps")
+    p_run.add_argument("--project", help="Filter to a single project_id")
+    p_run.add_argument("--daemon", action="store_true", help="Keep polling continuously after queue drains")
+
+    p_status = sub.add_parser("status", help="Show live queue, active pools, and run counts")
+    p_status.add_argument("--project", help="Filter by project_id")
+
+    p_attn = sub.add_parser("attention", help="List runs waiting on human decision (unverified_pit / failed)")
+    p_attn.add_argument("--project", help="Filter by project_id")
+
+    p_app = sub.add_parser("approve-pit", help="Approve an unverified_pit audit and resume backtest")
+    p_app.add_argument("ticket_id", help="Run ID or Audit Step ID")
+    p_app.add_argument("--note", default="", help="Reason/note for accepting PIT assumption")
+
+    p_retry = sub.add_parser("retry", help="Reopen a failed or needs_human step")
+    p_retry.add_argument("step_id", help="Step ticket ID to reopen")
+
+    p_board = sub.add_parser("leaderboard", help="Show ranked experiment scorecard with (k, N) plateau stats")
+    p_board.add_argument("--project", required=True, help="project_id")
+    p_board.add_argument("--sort", default="sharpe", help="Metric key to sort by (default: sharpe)")
+
+    args = parser.parse_args(argv)
+    cfg = load_clover_config(args.config)
+    ledger_path = args.ledger
+    if ledger_path == DEFAULT_LEDGER_PATH and cfg.get("ledger_path"):
+        ledger_path = str(cfg["ledger_path"])
+    args.ledger = ledger_path
+
+    if args.cmd == "doctor":
+        target_cwd = str(Path(args.cwd or os.getcwd()).resolve())
+        for line in run_doctor(args.db, target_cwd, cfg.get("context"), cfg.get("doctor")):
+            print(line)
+        return 0
+
+    if args.cmd == "skills":
+        target_cwd = Path(args.cwd or os.getcwd()).resolve()
+        ctx = discover_context(target_cwd, cfg.get("context"))
+        print(f"Active Rules ({len(ctx['rules'])}) for {target_cwd}:")
+        for r in ctx["rules"]:
+            print(f"  - {r}")
+        print(f"\nAvailable Progressive-Disclosure Skills ({len(ctx['skills'])}):")
+        for s in ctx["skills"]:
+            print(f"  - {s['name']}: {s['description']}\n      ({s['path']})")
+        return 0
+
+    store = Store(args.db)
+    orch = Orchestrator(store=store, config=cfg, ledger_path=args.ledger)
+
+    rendered_dir = Path(args.db).resolve().parent / "rendered"
+
+    try:
+        if args.cmd == "learn":
+            tid = store.create_ticket(
+                project=args.project,
+                kind="learn",
+                title=args.note[:100],
+                body=args.note,
+                actor="operator",
+            )
+            refresh_rendered_prompts(store=store, rendered_dir=rendered_dir, context_cfg=cfg.get("context"))
+            print(f"Recorded learning [{tid}] ({args.project}): {args.note}")
+            return 0
+
+        if args.cmd == "learnings":
+            notes = store.list_tickets(project=args.project, kind="learn")
+            if not notes:
+                print("No learnings recorded yet.")
+                return 0
+            for n in notes:
+                print(f"[{n['id']}] ({n['project']}, {n['status']}) {n['body']}")
+            return 0
+
+        if args.cmd == "recall":
+            hits = store.recall(args.query, project=args.project)
+            if not hits:
+                print(f"No matches for {args.query!r}.")
+                return 0
+            for h in hits:
+                print(f"[{h['ticket_id']}] ({h['project']}/{h['kind']}) {h['title']}\n  {h['snippet']}")
+            return 0
+
+        if args.cmd == "curate":
+            res = asyncio.run(orch.run_curate_pass(project=args.project))
+            print(f"Curator pass complete: {json.dumps(res, indent=2)}")
+            return 0
+
+        if args.cmd == "chat":
+            target_cwd = Path(args.cwd or os.getcwd()).resolve()
+            prompt_file, proj_name, _ = write_operator_prompt(
+                store=store,
+                rendered_dir=rendered_dir,
+                cwd=target_cwd,
+                spec_path=args.spec,
+                context_cfg=cfg.get("context"),
+            )
+
+            add_dirs = [str(CLOVER_ROOT), *(str(d) for d in (cfg.get("extra_add_dirs") or []))]
+            launch_argv = build_chat_launch(
+                provider=args.provider,
+                cwd=target_cwd,
+                rendered_prompt_path=prompt_file,
+                model=args.model,
+                session_name=f"clover:{proj_name}",
+                resume=args.resume,
+                continue_last=args.continue_last,
+                add_dirs=add_dirs,
+            )
+            store.close()
+
+            env = _augmented_env()
+            venv_bin = str(Path(sys.executable).resolve().parent)
+            env["PATH"] = f"{venv_bin}:{env['PATH']}"
+
+            launch_cwd = (
+                rendered_dir / f"agy_{proj_name}"
+                if args.provider in ("gemini", "agy")
+                else target_cwd
+            )
+            if args.dry_run:
+                print(f"Rendered system prompt: {prompt_file} ({len(prompt_file.read_text())} chars)")
+                print(f"Launch cwd: {launch_cwd}")
+                print(f"Launch argv: {' '.join(launch_argv)}")
+                return 0
+
+            os.chdir(launch_cwd)
+            os.execvpe(launch_argv[0], launch_argv, env)
+
+        if args.cmd == "watch":
+            target_cwd = Path(args.cwd or os.getcwd()).resolve()
+            proj_filter = args.project
+            if not proj_filter and args.spec:
+                proj_filter = load_project_spec(args.spec).get("project_id")
+            last_sync_at: str | None = None
+            try:
+                while True:
+                    updated = refresh_rendered_prompts(
+                        store=store,
+                        rendered_dir=rendered_dir,
+                        context_cfg=cfg.get("context"),
+                    )
+                    if updated:
+                        last_sync_at = datetime.datetime.now(CT).strftime("%H:%M:%S")
+                    frame = format_watch_frame(
+                        store=store,
+                        cfg=cfg,
+                        cwd=target_cwd,
+                        project=proj_filter,
+                        ledger_path=args.ledger,
+                        last_sync_at=last_sync_at,
+                    )
+                    if args.once:
+                        print(frame)
+                        return 0
+                    sys.stdout.write("\033[H\033[2J" + frame + "\n")
+                    sys.stdout.flush()
+                    time.sleep(max(0.5, float(args.interval)))
+            except KeyboardInterrupt:
+                return 0
+
+        if args.cmd == "workspace":
+            path_aliases = cfg.get("path_aliases") or {}
+            target_cwd = Path(_clean_path(args.cwd or os.getcwd(), path_aliases))
+            resolved_spec = _clean_path(args.spec, path_aliases) if args.spec else None
+            proj_name = load_project_spec(resolved_spec).get("project_id", "quant") if resolved_spec else None
+
+            raw_exe = sys.executable
+            for raw_prefix, canonical_prefix in path_aliases.items():
+                if raw_exe.startswith(raw_prefix) and Path(canonical_prefix.rstrip("/")).exists():
+                    raw_exe = canonical_prefix + raw_exe[len(raw_prefix):]
+                    break
+            py_bin = shlex.quote(raw_exe)
+            global_flags = [f"--db {shlex.quote(_clean_path(args.db, path_aliases))}"]
+            if args.config:
+                global_flags.append(f"--config {shlex.quote(_clean_path(args.config, path_aliases))}")
+            if args.ledger:
+                global_flags.append(f"--ledger {shlex.quote(_clean_path(args.ledger, path_aliases))}")
+            base_cmd = f"{py_bin} -m clover.cli {' '.join(global_flags)}"
+
+            chat_parts = [base_cmd, "chat", f"--provider {shlex.quote(args.provider)}", f"--cwd {shlex.quote(str(target_cwd))}"]
+            if args.model:
+                chat_parts.append(f"--model {shlex.quote(args.model)}")
+            if resolved_spec:
+                chat_parts.append(f"--spec {shlex.quote(resolved_spec)}")
+            if args.continue_last:
+                chat_parts.append("--continue")
+            elif args.resume is not None:
+                chat_parts.append("--resume" if args.resume == "" else f"--resume {shlex.quote(args.resume)}")
+            chat_cmd = " ".join(chat_parts)
+
+            watch_parts = [base_cmd, "watch", f"--cwd {shlex.quote(str(target_cwd))}"]
+            if proj_name:
+                watch_parts.append(f"--project {shlex.quote(proj_name)}")
+            if resolved_spec:
+                watch_parts.append(f"--spec {shlex.quote(resolved_spec)}")
+            watch_cmd = " ".join(watch_parts)
+
+            store.close()
+
+            if args.dry_run:
+                print(f"Session: {args.session}")
+                print(f"Left pane (chat):  {chat_cmd}")
+                print(f"Right pane (watch): {watch_cmd}")
+                return 0
+
+            env = _augmented_env()
+            venv_bin = str(Path(sys.executable).resolve().parent)
+            env["PATH"] = f"{venv_bin}:{env['PATH']}"
+
+            if os.environ.get("TMUX"):
+                panes = subprocess.run(
+                    ["tmux", "list-panes", "-F", "#{pane_id}"],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                ).stdout.strip().splitlines()
+                if len(panes) <= 1:
+                    subprocess.run(
+                        ["tmux", "split-window", "-h", "-l", "36%", "-d", "-c", str(target_cwd), watch_cmd],
+                        check=False,
+                        env=env,
+                    )
+                os.chdir(target_cwd)
+                os.execvpe(
+                    sys.executable,
+                    [sys.executable, "-m", "clover.cli", *shlex.split(" ".join(global_flags)), *shlex.split(" ".join(chat_parts[1:]))],
+                    env,
+                )
+
+            has_sess = subprocess.run(
+                ["tmux", "has-session", "-t", args.session],
+                capture_output=True,
+                env=env,
+            ).returncode == 0
+            if not has_sess:
+                subprocess.run(
+                    ["tmux", "new-session", "-d", "-s", args.session, "-c", str(target_cwd), chat_cmd],
+                    check=True,
+                    env=env,
+                )
+                subprocess.run(
+                    ["tmux", "split-window", "-t", f"{args.session}:0", "-h", "-l", "36%", "-d", "-c", str(target_cwd), watch_cmd],
+                    check=True,
+                    env=env,
+                )
+                subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.0"], check=False, env=env)
+            else:
+                # If the existing left pane was launched with a different provider, swap it cleanly
+                p0_start = subprocess.run(
+                    ["tmux", "list-panes", "-t", f"{args.session}:0", "-F", "#{pane_index} #{pane_start_command}"],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                ).stdout.splitlines()
+                if p0_start and f"--provider {args.provider}" not in p0_start[0]:
+                    subprocess.run(
+                        ["tmux", "respawn-pane", "-k", "-t", f"{args.session}:0.0", "-c", str(target_cwd), chat_cmd],
+                        check=False,
+                        env=env,
+                    )
+                    subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.0"], check=False, env=env)
+            os.execvpe("tmux", ["tmux", "attach-session", "-t", args.session], env)
+
+        if args.cmd == "scout":
+            angles = list(args.angle)
+            if args.angles_file:
+                loaded = yaml.safe_load(Path(args.angles_file).read_text())
+                angles.extend(loaded if isinstance(loaded, list) else loaded.get("angles", []))
+            if not angles:
+                sys.exit("error: provide at least one --angle or --angles-file")
+            camp_id = orch.enqueue_scout_fanout(spec_path=args.spec, angles=angles)
+            print(f"Enqueued {len(angles)} scout(s) in campaign {camp_id}")
+            if not args.enqueue_only:
+                stats = asyncio.run(orch.run_until_idle())
+                print(f"Worker summary: {json.dumps(stats)}")
+                if args.out:
+                    n = orch.export_scouted_candidates(camp_id, args.out)
+                    print(f"Exported {n} candidate variant(s) to {args.out}")
+            return 0
+
+        if args.cmd == "sweep":
+            manifest = yaml.safe_load(Path(args.manifest).read_text()) or {}
+            spec_path = args.spec or manifest.get("project_spec")
+            if not spec_path:
+                sys.exit("error: project_spec must be set in manifest or via --spec")
+            variants = manifest.get("variants") or []
+            if not variants:
+                sys.exit("error: manifest contains no variants")
+            camp_id = orch.enqueue_sweep(
+                spec_path=spec_path,
+                variants=variants,
+                campaign_title=manifest.get("campaign_title", Path(args.manifest).stem),
+                max_fix_rounds=args.max_fix_rounds,
+            )
+            print(f"Enqueued {len(variants)} variant run(s) ({len(variants) * 4} steps) in {camp_id}")
+            if not args.enqueue_only:
+                stats = asyncio.run(orch.run_until_idle())
+                print(f"Sweep finished: {json.dumps(stats)}")
+            return 0
+
+        if args.cmd == "work":
+            stats = asyncio.run(orch.run_until_idle(project=args.project, daemon=args.daemon))
+            print(f"Work loop exited: {json.dumps(stats)}")
+            return 0
+
+        if args.cmd == "status":
+            steps = store.list_tickets(project=args.project, kind="step")
+            runs = store.list_tickets(project=args.project, kind="run")
+            by_pool: dict[str, dict[str, int]] = {}
+            for s in steps:
+                p = by_pool.setdefault(s["pool"], {"open": 0, "in_progress": 0, "needs_human": 0, "closed": 0})
+                p[s["status"]] = p.get(s["status"], 0) + 1
+            print(
+                f"Runs: {len(runs)} total | "
+                f"done={sum(r['status']=='closed' for r in runs)} "
+                f"needs_human={sum(r['status']=='needs_human' for r in runs)} "
+                f"active={sum(r['status'] in ('open','in_progress') for r in runs)}"
+            )
+            print(f"{'Pool':<15} {'Open':>6} {'Running':>8} {'Human':>7} {'Done':>7}")
+            print("-" * 47)
+            for pool, counts in sorted(by_pool.items()):
+                print(
+                    f"{pool:<15} {counts.get('open',0):>6} {counts.get('in_progress',0):>8} "
+                    f"{counts.get('needs_human',0):>7} {counts.get('closed',0):>7}"
+                )
+            return 0
+
+        if args.cmd == "attention":
+            items = store.list_tickets(project=args.project, status="needs_human")
+            if not items:
+                print("Nothing waiting on human attention.")
+                return 0
+            for t in items:
+                if t["kind"] == "run":
+                    print(f"[{t['id']}] {t['title']}\n  reason: {t['fields'].get('escalation_reason', '-')}")
+            return 0
+
+        if args.cmd == "approve-pit":
+            orch.approve_unverified_pit(args.ticket_id, note=args.note)
+            refresh_rendered_prompts(store=store, rendered_dir=rendered_dir, context_cfg=cfg.get("context"))
+            print(f"Approved PIT assumption on {args.ticket_id}; run `clover work` to continue.")
+            return 0
+
+        if args.cmd == "retry":
+            t = store.get_ticket(args.step_id)
+            if not t:
+                sys.exit(f"step not found: {args.step_id}")
+            store.reopen_ticket(args.step_id, actor="human")
+            if t.get("parent_id"):
+                store.reopen_ticket(t["parent_id"], fields_patch={"escalation_reason": ""}, actor="human")
+            print(f"Reopened {args.step_id}; run `clover work` to continue.")
+            return 0
+
+        if args.cmd == "leaderboard":
+            print(format_leaderboard(args.project, ledger_path=args.ledger, sort_key=args.sort))
+            return 0
+
+        return 1
+    finally:
+        try:
+            store.close()
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())
