@@ -181,9 +181,7 @@ def build_chat_launch(
         return argv
 
     if provider in ("gemini", "agy"):
-        argv = ["agy"]
-        if model:
-            argv.extend(["--model", model])
+        argv = ["agy", "--model", model or "gemini-4-neon-high"]
         seen_dirs: set[str] = set()
         for d in [str(cwd), *(add_dirs or [])]:
             if d not in seen_dirs:

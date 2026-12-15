@@ -7,10 +7,10 @@
 agents:
   gemini-deep:
     provider: gemini
-    effort: high
+    model: gemini-4-neon-high
   gemini-fast:
     provider: gemini
-    effort: medium
+    model: gemini-3.8-flash-high
   claude-fast:
     provider: claude
     model: sonnet

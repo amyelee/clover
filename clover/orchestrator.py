@@ -26,8 +26,8 @@ CT = ZoneInfo("America/Chicago")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "agents": {
-        "gemini-deep": {"provider": "gemini", "effort": "high"},
-        "gemini-fast": {"provider": "gemini", "effort": "medium"},
+        "gemini-deep": {"provider": "gemini", "model": "gemini-4-neon-high"},
+        "gemini-fast": {"provider": "gemini", "model": "gemini-3.8-flash-high"},
         "claude-fast": {"provider": "claude", "model": "sonnet", "max_turns": 25},
         "claude-deep": {"provider": "claude", "model": "opus", "max_turns": 35},
         "codex-audit": {"provider": "codex", "max_turns": 30},
