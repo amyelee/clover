@@ -160,6 +160,7 @@ def build_chat_launch(
     resume: str | None = None,
     continue_last: bool = False,
     add_dirs: list[str] | None = None,
+    mode: str | None = None,
 ) -> list[str]:
     """Construct the interactive CLI argv for `clover chat` (`claude`, `gemini`/`agy`, or `codex`)."""
     if provider == "claude":
@@ -187,6 +188,8 @@ def build_chat_launch(
 
     if provider in ("gemini", "agy"):
         argv = ["agy", "--model", model or "gemini-4-neon-high"]
+        if mode and mode != "default":
+            argv.extend(["--mode", mode])
         seen_dirs: set[str] = set()
         for d in [str(cwd), *(add_dirs or [])]:
             if d not in seen_dirs:
@@ -230,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     p_chat = sub.add_parser("chat", help="Start interactive Lead Researcher/Operator chat with rules & skills")
     p_chat.add_argument("--provider", choices=["gemini", "claude", "codex", "agy"], default="gemini")
     p_chat.add_argument("--model", default=None, help="Optional model alias (e.g. opus, sonnet, o3)")
+    p_chat.add_argument("--mode", choices=["auto", "accept-edits", "plan", "default"], default=None, help="Execution/approval mode for agy/gemini (default: chat_mode from clover.yaml or 'auto')")
     p_chat.add_argument("--spec", default=None, help="Optional project_spec.yaml to attach")
     p_chat.add_argument("--cwd", default=None, help="Working directory for the session (default: current dir)")
     p_chat.add_argument("--continue", dest="continue_last", action="store_true", help="Continue latest session")
@@ -239,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ws = sub.add_parser("workspace", help="Launch 2-pane tmux workspace (clover chat + live agent sidebar)")
     p_ws.add_argument("--provider", choices=["gemini", "claude", "codex", "agy"], default="gemini")
     p_ws.add_argument("--model", default=None, help="Optional model alias (e.g. opus, sonnet, o3)")
+    p_ws.add_argument("--mode", choices=["auto", "accept-edits", "plan", "default"], default=None, help="Execution/approval mode for agy/gemini (default: chat_mode from clover.yaml or 'auto')")
     p_ws.add_argument("--spec", default=None, help="Optional project_spec.yaml to attach")
     p_ws.add_argument("--cwd", default=None, help="Working directory for the session (default: current dir)")
     p_ws.add_argument("--continue", dest="continue_last", action="store_true", help="Continue latest session")
@@ -407,7 +412,20 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "chat":
-            target_cwd = Path(args.cwd or os.getcwd()).resolve()
+            path_aliases = cfg.get("path_aliases") or {}
+            spec_obj = load_project_spec(args.spec) if args.spec else {}
+            spec_research_dir = None
+            if spec_obj.get("research_dir"):
+                cand_dir = Path(str(spec_obj["research_dir"])).expanduser()
+                if cand_dir.is_dir():
+                    spec_research_dir = Path(_clean_path(str(cand_dir), path_aliases))
+            if args.cwd:
+                target_cwd = Path(_clean_path(args.cwd, path_aliases))
+            elif spec_research_dir is not None:
+                target_cwd = spec_research_dir
+            else:
+                target_cwd = Path(_clean_path(os.getcwd(), path_aliases))
+
             prompt_file, proj_name, _ = write_operator_prompt(
                 store=store,
                 rendered_dir=rendered_dir,
@@ -416,7 +434,13 @@ def main(argv: list[str] | None = None) -> int:
                 context_cfg=cfg.get("context"),
             )
 
-            add_dirs = [str(CLOVER_ROOT), *(str(d) for d in (cfg.get("extra_add_dirs") or []))]
+            add_dirs = [
+                _clean_path(str(CLOVER_ROOT), path_aliases),
+                *(_clean_path(str(d), path_aliases) for d in (cfg.get("extra_add_dirs") or [])),
+            ]
+            if spec_research_dir is not None:
+                add_dirs.append(str(spec_research_dir))
+            chat_mode = args.mode if args.mode is not None else cfg.get("chat_mode", "auto")
             launch_argv = build_chat_launch(
                 provider=args.provider,
                 cwd=target_cwd,
@@ -426,6 +450,7 @@ def main(argv: list[str] | None = None) -> int:
                 resume=args.resume,
                 continue_last=args.continue_last,
                 add_dirs=add_dirs,
+                mode=chat_mode,
             )
             store.close()
 
@@ -481,9 +506,15 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.cmd == "workspace":
             path_aliases = cfg.get("path_aliases") or {}
-            target_cwd = Path(_clean_path(args.cwd or os.getcwd(), path_aliases))
             resolved_spec = _clean_path(args.spec, path_aliases) if args.spec else None
-            proj_name = load_project_spec(resolved_spec).get("project_id", "quant") if resolved_spec else None
+            spec_obj = load_project_spec(resolved_spec) if resolved_spec else {}
+            proj_name = spec_obj.get("project_id", "quant") if resolved_spec else None
+            raw_cwd = args.cwd
+            if not raw_cwd and spec_obj.get("research_dir"):
+                cand_dir = Path(str(spec_obj["research_dir"])).expanduser()
+                if cand_dir.is_dir():
+                    raw_cwd = str(cand_dir)
+            target_cwd = Path(_clean_path(raw_cwd or os.getcwd(), path_aliases))
 
             raw_exe = sys.executable
             for raw_prefix, canonical_prefix in path_aliases.items():
@@ -501,6 +532,8 @@ def main(argv: list[str] | None = None) -> int:
             chat_parts = [base_cmd, "chat", f"--provider {shlex.quote(args.provider)}", f"--cwd {shlex.quote(str(target_cwd))}"]
             if args.model:
                 chat_parts.append(f"--model {shlex.quote(args.model)}")
+            if args.mode:
+                chat_parts.append(f"--mode {shlex.quote(args.mode)}")
             if resolved_spec:
                 chat_parts.append(f"--spec {shlex.quote(resolved_spec)}")
             if args.continue_last:

@@ -440,11 +440,21 @@ class TestCloverHarness(unittest.TestCase):
             model="gemini-4-neon-high",
             continue_last=True,
             add_dirs=[str(REPO_ROOT)],
+            mode="auto",
         )
         self.assertEqual(gemini_argv[0], "agy")
         self.assertIn("--model", gemini_argv)
+        self.assertIn("--mode", gemini_argv)
+        self.assertEqual(gemini_argv[gemini_argv.index("--mode") + 1], "auto")
         self.assertIn("--continue", gemini_argv)
         self.assertIn(str(REPO_ROOT), gemini_argv)
+        gemini_default = build_chat_launch(
+            provider="gemini",
+            cwd=REPO_ROOT,
+            rendered_prompt_path=Path("/tmp/op.md"),
+            mode="default",
+        )
+        self.assertNotIn("--mode", gemini_default)
 
         with tempfile.TemporaryDirectory(prefix="clover_agy_test_") as tmp:
             root = Path(tmp)
