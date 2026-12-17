@@ -75,6 +75,7 @@ You don't need to run sweep commands by hand—just talk naturally in the left p
 | Command | What It Does |
 | :--- | :--- |
 | `clover skills` | Show all loaded rule files and progressive-disclosure skills. |
+| `clover skills --lint` | Audit skill health (`last_verified`, size, broken links), memory budget, and audit-trap recurrence. |
 | `clover recall "<keywords>"` | Full-text search across past PIT probes, audit traps, and notes. |
 | `clover learn "<note>" --project <id>` | Manually log a durable fact or rule for workers and the curator. |
 | `clover learnings --project <id>` | List all recorded learnings (`open` vs. `applied`). |

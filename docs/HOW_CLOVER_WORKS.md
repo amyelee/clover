@@ -45,10 +45,11 @@ Mixing disjoint model families (Google, Anthropic, OpenAI) avoids **self-prefere
 
 * **Rules & Shared Memory (always loaded)**: Global preferences (`~/.gemini/config/GEMINI.md`), repo `AGENTS.md`, and Clover's auto-curated `memory/CLOVER_MEMORY.md` (capped at 4,000 chars, oldest bullets evicted first).
 * **Progressive-Disclosure Skills (loaded on demand)**: Only skill names and 1-line descriptions are injected upfront; agents read the full `SKILL.md` only when relevant. Clover reads both `clover/skills/` and external skill directories configured in `~/.gemini/config/skills.json` (treating external skill libraries as read-only).
-* **Automatic Capture & Live Sync**:
+* **Closed-Loop Capture, Safe Patching & Versioning**:
   1. Every `audit` automatically logs verified PIT arrival times and blocking traps as `learn` tickets in `clover.db` (searchable via `clover recall`).
-  2. When $\ge 3$ open learnings accumulate after a sweep (or when you run `clover curate`), the curator updates `CLOVER_MEMORY.md` and `clover/skills/` with automatic backups in `~/.local/share/clover/curator_backups/`.
-  3. `clover watch` (the right-hand sidebar) and `curator.py` automatically re-render the operator prompt files so live chats and workers pick up updates without restarting.
+  2. When $\ge 3$ open learnings accumulate (surfaced in `clover watch` and auto-run after sweeps, or via `clover curate`), the curator patches specific sections of `SKILL.md` or modular `references/*.md` files, promotes bullets out of `CLOVER_MEMORY.md` before hitting the 4,000-char cap, and stamps `last_verified` dates.
+  3. A **shrinkage guard** blocks any edit that drops >25% of an existing skill and stages it in `clover attention` for human review. If your skills directory is a Git repo, each curation pass auto-commits locally for clean `git log -p` diff history.
+  4. `clover skills --lint` audits staleness, oversized skills, broken links, and audit-trap recurrence across runs; `clover watch` and `curator.py` keep live chat prompts synced automatically.
 
 ---
 

@@ -25,6 +25,7 @@ from clover.context import (
     render_system_bundle,
     write_operator_prompt,
 )
+from clover.curator import lint_skills_and_loop
 from clover.doctor import run_doctor
 from clover.ledger import DEFAULT_LEDGER_PATH, read_ledger
 from clover.orchestrator import (
@@ -136,6 +137,10 @@ def format_watch_frame(
 
     lines.append("")
     lines.append(f"[RECENT LEARNINGS ({open_learns} open / {len(learns)} total)]")
+    min_open = int((cfg.get("curator") or {}).get("min_open_learnings", 3))
+    if open_learns >= min_open:
+        proj_arg = f" --project {project}" if project else ""
+        lines.append(f"  * Ready to curate: run `clover curate{proj_arg}`")
     if learns:
         for n in learns[-3:]:
             lines.append(f"  - {n['body'][:52]}")
@@ -250,6 +255,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_skills = sub.add_parser("skills", help="List active rule files and progressive-disclosure skills")
     p_skills.add_argument("--cwd", default=None, help="Directory to resolve ancestor rules/skills from")
+    p_skills.add_argument("--lint", action="store_true", help="Audit skill health, memory budget, and audit-trap recurrence")
+    p_skills.add_argument("--stale-days", type=int, default=60, help="Flag last_verified older than N days (default: 60)")
+    p_skills.add_argument("--project", default=None, help="Optional project_id filter for --lint trap stats")
 
     p_learn = sub.add_parser("learn", help="Record a durable project learning/pitfall note")
     p_learn.add_argument("note", help="Concise learning or PIT finding")
@@ -324,6 +332,37 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nAvailable Progressive-Disclosure Skills ({len(ctx['skills'])}):")
         for s in ctx["skills"]:
             print(f"  - {s['name']}: {s['description']}\n      ({s['path']})")
+        if args.lint:
+            cur_cfg = cfg.get("curator") or {}
+            s_root = Path(cur_cfg.get("skills_root") or (CLOVER_ROOT / "skills")).expanduser()
+            m_file = Path(cur_cfg.get("memory_file") or (CLOVER_ROOT / "memory" / "CLOVER_MEMORY.md")).expanduser()
+            l_store = Store(args.db)
+            try:
+                rep = lint_skills_and_loop(
+                    store=l_store,
+                    skills_root=s_root,
+                    memory_file=m_file,
+                    stale_days=args.stale_days,
+                    project=args.project,
+                )
+            finally:
+                l_store.close()
+            print(
+                f"\n=== Skill & Learning Loop Lint ===\n"
+                f"Skills checked: {rep['skills_checked']} | "
+                f"Memory: {rep['memory_chars']}/{rep['memory_limit']} chars | "
+                f"Open learnings: {rep['open_learnings']}"
+            )
+            if rep["warnings"]:
+                print("Warnings:")
+                for w in rep["warnings"]:
+                    print(f"  ! {w}")
+            else:
+                print("Warnings: none")
+            if rep["trap_recurrence"]:
+                print("Audit-Trap Recurrence:")
+                for cat, st in sorted(rep["trap_recurrence"].items()):
+                    print(f"  - {cat}: {st['total']} total ({st['open']} open, {st['applied']} curated)")
         return 0
 
     store = Store(args.db)

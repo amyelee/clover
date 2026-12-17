@@ -731,35 +731,43 @@ class Orchestrator:
         existing_skills_text = []
         if self.skills_root.is_dir():
             for smd in sorted(self.skills_root.glob("*/SKILL.md")):
-                existing_skills_text.append(f"### `{smd.parent.name}`\n{smd.read_text()[:3000]}")
-        cur_mem = self.memory_file.read_text() if self.memory_file.is_file() else "(empty)"
+                refs_dir = smd.parent / "references"
+                ref_names = sorted(p.name for p in refs_dir.glob("*.md")) if refs_dir.is_dir() else []
+                ref_note = f"\n*(references/: {', '.join(ref_names)})*" if ref_names else ""
+                existing_skills_text.append(f"### `{smd.parent.name}`{ref_note}\n{smd.read_text()}")
+        cur_mem_raw = self.memory_file.read_text() if self.memory_file.is_file() else ""
+        cur_mem_display = cur_mem_raw if cur_mem_raw else "(empty)"
 
         learn_lines = [f"- ID `{n['id']}` ({n['project']}): {n['body']}" for n in open_learns[:50]]
         prompt = (
-            "Curate the open learnings below into reusable Clover skills and/or compact memory bullets.\n\n"
+            "Curate the open learnings below into modular Clover skills (`SKILL.md` / `references/*.md`) "
+            "and/or compact memory bullets.\n\n"
             "## Open Learnings\n"
             + "\n".join(learn_lines)
-            + "\n\n## Current CLOVER_MEMORY.md\n"
-            + cur_mem
-            + "\n\n## Existing Clover Skills (modifiable)\n"
+            + f"\n\n## Current CLOVER_MEMORY.md ({len(cur_mem_raw)}/4000 chars)\n"
+            + cur_mem_display
+            + "\n\n## Existing Clover Skills (full text, modifiable via section patches)\n"
             + ("\n\n".join(existing_skills_text) if existing_skills_text else "(none)")
         )
         pool_cfg = self.config["pools"].get("curate", {"agent": "claude-deep"})
         curate_out = await self.runner.run_step(
             step_kind="curate",
-            agent_name=pool_cfg["agent"],
+            agent_name=self._select_pool_agent(pool_cfg),
             prompt=prompt,
             cwd=str(CLOVER_ROOT),
             write_allowed=False,
             allow_bash_in_readonly=False,
             step_context={"open_learning_ids": [n["id"] for n in open_learns[:50]]},
         )
+        cur_cfg = self.config.get("curator") or {}
         return apply_curate_output(
             curate_out=curate_out,
             store=self.store,
             skills_root=self.skills_root,
             memory_file=self.memory_file,
             context_cfg=self.config.get("context"),
+            max_shrink_ratio=float(cur_cfg.get("max_shrink_ratio", 0.25)),
+            auto_git_commit=bool(cur_cfg.get("auto_git_commit", True)),
         )
 
     def _enforce_locked_hashes(

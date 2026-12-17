@@ -20,7 +20,7 @@ from clover.context import (
     render_system_bundle,
     write_operator_prompt,
 )
-from clover.curator import apply_curate_output
+from clover.curator import apply_curate_output, lint_skills_and_loop, patch_markdown_section
 from clover.orchestrator import Orchestrator, format_leaderboard
 from clover.runners import check_blackout_window
 from clover.store import Store
@@ -526,6 +526,143 @@ class TestCloverHarness(unittest.TestCase):
             self.assertEqual(runs["v1"], "opus-build")
             self.assertEqual(runs["v2"], "gemini-build")
             self.assertEqual(runs["v3"], "gemini-build")
+            store.close()
+
+    def test_07_closed_loop_section_patch_shrinkage_git_and_lint(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory(prefix="clover_loop_") as tmp:
+            root = Path(tmp)
+            knowledge_repo = root / "knowledge"
+            skills_dir = knowledge_repo / "skills"
+            mem_file = knowledge_repo / "memory" / "CLOVER_MEMORY.md"
+            skills_dir.mkdir(parents=True)
+            subprocess.run(["git", "init", "-q"], cwd=knowledge_repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=knowledge_repo, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=knowledge_repo, check=True)
+
+            db_path = root / "state" / "clover.db"
+            store = Store(str(db_path))
+
+            # 1. Initial skill creation + reference file + git auto-commit
+            l1 = store.create_ticket(
+                project="spy_timing_1d",
+                kind="learn",
+                title="Trap 1",
+                body="[Audit Trap:lookahead] EOD volume unlagged -> Fix: lag 1d",
+            )
+            res1 = apply_curate_output(
+                curate_out={
+                    "skill_updates": [
+                        {
+                            "skill_name": "pit-rules",
+                            "description": "Point-in-time lag rules.",
+                            "body_markdown": "# PIT Rules\n\n## Core Rules\n\n- Always purge targets by horizon.\n- See [references/lags.md](./references/lags.md).",
+                            "source_learning_ids": [l1],
+                        },
+                        {
+                            "skill_name": "pit-rules",
+                            "description": "Point-in-time lag rules.",
+                            "reference_file": "lags.md",
+                            "body_markdown": "# Detailed Lags\n\n## EOD Series\n\n- Lag EOD volume by 1d.",
+                            "source_learning_ids": [l1],
+                        },
+                    ],
+                    "memory_bullets": ["Always purge targets by horizon.", "Old bullet to promote."],
+                    "applied_learning_ids": [l1],
+                    "skipped_learning_ids": [],
+                },
+                store=store,
+                skills_root=skills_dir,
+                memory_file=mem_file,
+                auto_git_commit=True,
+            )
+            self.assertIsNotNone(res1["git_commit"])
+            self.assertTrue((skills_dir / "pit-rules" / "references" / "lags.md").is_file())
+            self.assertIn("last_verified:", (skills_dir / "pit-rules" / "SKILL.md").read_text())
+
+            # 2. Section-level append preserves existing sections + promotes old memory bullet
+            l2 = store.create_ticket(
+                project="spy_timing_1d",
+                kind="learn",
+                title="Trap 2",
+                body="[Audit Trap:lookahead] Revised close -> Fix: use snapshot",
+            )
+            res2 = apply_curate_output(
+                curate_out={
+                    "skill_updates": [
+                        {
+                            "skill_name": "pit-rules",
+                            "description": "Point-in-time lag rules.",
+                            "mode": "append_section",
+                            "section_heading": "## Core Rules",
+                            "body_markdown": "- Never use revised next-day vendor closes.",
+                            "source_learning_ids": [l2],
+                        }
+                    ],
+                    "memory_bullets": [],
+                    "memory_promotions": ["Old bullet to promote."],
+                    "applied_learning_ids": [l2],
+                    "skipped_learning_ids": [],
+                },
+                store=store,
+                skills_root=skills_dir,
+                memory_file=mem_file,
+                auto_git_commit=True,
+            )
+            skill_txt = (skills_dir / "pit-rules" / "SKILL.md").read_text()
+            self.assertIn("Always purge targets by horizon.", skill_txt)
+            self.assertIn("Never use revised next-day vendor closes.", skill_txt)
+            self.assertNotIn("Old bullet to promote.", mem_file.read_text())
+            self.assertEqual(res2["memory_promoted_count"], 1)
+
+            # 3. Shrinkage guard blocks >25% truncation, parks in needs_human, and preserves memory_promotions
+            l3 = store.create_ticket(project="spy_timing_1d", kind="learn", title="Bad shrink", body="Tiny note")
+            res3 = apply_curate_output(
+                curate_out={
+                    "skill_updates": [
+                        {
+                            "skill_name": "pit-rules",
+                            "description": "Point-in-time lag rules.",
+                            "mode": "create_or_replace",
+                            "body_markdown": "Too short.",
+                            "source_learning_ids": [l3],
+                        }
+                    ],
+                    "memory_bullets": [],
+                    "memory_promotions": ["Always purge targets by horizon."],
+                    "applied_learning_ids": [l3],
+                    "skipped_learning_ids": [],
+                },
+                store=store,
+                skills_root=skills_dir,
+                memory_file=mem_file,
+                max_shrink_ratio=0.25,
+                auto_git_commit=True,
+            )
+            self.assertEqual(len(res3["staged_for_review"]), 1)
+            self.assertIn("Always purge targets by horizon.", (skills_dir / "pit-rules" / "SKILL.md").read_text())
+            self.assertIn("Always purge targets by horizon.", mem_file.read_text())
+            self.assertEqual(store.get_ticket(l3)["status"], "open")
+
+            # 4. Lint reports clean skill + audit-trap recurrence counts
+            rep = lint_skills_and_loop(store=store, skills_root=skills_dir, memory_file=mem_file)
+            self.assertEqual(rep["skills_checked"], 1)
+            self.assertEqual(rep["warnings"], [])
+            self.assertEqual(rep["trap_recurrence"]["lookahead"]["total"], 2)
+            self.assertEqual(rep["trap_recurrence"]["lookahead"]["applied"], 2)
+
+            # Verify patch_markdown_section ignores `# comments` inside fenced code blocks
+            fenced_doc = "# T\n\n## A\n\n```python\n# not a heading\nx = 1\n```\n\n## B\n\nkeep b"
+            patched = patch_markdown_section(
+                fenced_doc,
+                mode="replace_section",
+                section_heading="## A",
+                new_body="new a",
+            )
+            self.assertIn("new a", patched)
+            self.assertNotIn("# not a heading", patched)
+            self.assertIn("keep b", patched)
             store.close()
 
 
