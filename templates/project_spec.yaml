@@ -1,0 +1,88 @@
+# ==============================================================================
+# Clover Project Spec Template
+# ==============================================================================
+# Copy this file to ~/research/<project_name>/project_spec.yaml and fill in the
+# fields below (or launch `clover workspace --cwd ~/research/<project_name>`
+# without --spec and ask Clover to fill it out for you).
+#
+# Why each research project has its own project_spec.yaml:
+#   1. Fresh worker & auditor agents have no chat memory; this file is the
+#      contract telling them the target, purge horizon, decision clock, and
+#      locked engine files to check against.
+#   2. `project_id` keeps each project's runs, leaderboard, (k, N) trial counts,
+#      and `variants/` folder isolated inside the shared clover.db & ledger.
+#   3. `engine` and `launch_policy` control how/where backtests run for THIS
+#      project (e.g., local Python vs. remote R server with blackout guards).
+#
+# Note: You do NOT need a project_spec.yaml for general coding/debugging chats
+# — just run `clover workspace --cwd /path/to/repo` without `--spec`.
+# ==============================================================================
+
+# Unique short ID used to isolate runs, learnings, and leaderboards in clover.db
+project_id: "<project_name>"
+
+# Human-readable project title
+title: "<Short description of the model or research study>"
+
+# Folder where plans/, engine/, variants/, and logs/ for this project live
+research_dir: "~/research/<project_name>"
+
+# Optional pointers to existing handoff notes or a raw data catalog (delete if unused)
+# handoff_doc: "~/research/<project_name>/handoff.md"
+# data_catalog_path: "~/research/data_catalog/README.md"
+
+# Assets/instruments being modeled
+universe: ["SPY"]
+
+# Exact prediction target and forecast horizon (used by `audit` to verify target purging)
+target:
+  name: "<target_column_name>"
+  description: "<Exact formula: return definition, risk-free rate, demeaning, winsorization>"
+  horizon_days: 1
+
+# Exact time when the live model makes its decision (used by `audit` for PIT snapshot checks)
+decision_clock:
+  time_ct: "<HH:MM>"
+  timezone: "America/Chicago"
+  pit_notes:
+    - "<Rule 1: e.g. All features at row t must be observable and unrevised on or before decision_clock.>"
+    - "<Rule 2: e.g. Lag post-close EOD series by >= 1 trading day.>"
+    - "<Rule 3: e.g. Mark any series lacking historical snapshots as UNVERIFIED_PIT; never guess.>"
+
+# Walk-forward engine & tamper protection
+engine:
+  # "standalone_locked" (frozen Python/R engine) or "experiment_copy"
+  mode: "standalone_locked"
+  # "py-backtest" (local Python) or "r-backtest" (remote/throttled R)
+  pool: "py-backtest"
+  # Files/folders hashed with SHA-256 before & after every agent step.
+  # Leave empty `[]` during Phase 0; populate once your baseline engine is frozen!
+  locked_files: []
+  cache_or_snapshot_id: ""
+
+# How Clover executes audited backtest entrypoints (pure OS processes, zero LLM tokens)
+launch_policy:
+  # "orchestrator_auto_under_30m" | "manual_cmd" | "remote_ssh_throttled"
+  mode: "orchestrator_auto_under_30m"
+  nice_prefix: "nice -n 19 ionice -c3"
+  max_minutes: 30
+  # Optional: defer runs during daily vendor data-refresh gaps
+  # blackout_window:
+  #   start_hour: 0
+  #   end_hour: 8
+  #   end_minute: 33
+  #   tz: "America/Chicago"
+  #   reason: "Morning vendor feed incomplete until 08:33"
+
+# Incumbent baseline & required scorecard metrics for `clover leaderboard`
+benchmark:
+  incumbent_name: "<baseline_model_name>"
+  incumbent_signal_path: "<path/to/incumbent_signals>"
+  eras: ["2000/", "2010/", "2015/", "2020/"]
+  required_metrics:
+    - "osr2"
+    - "sharpe"
+    - "alpha_ann"
+    - "pct_rolling_2y_alpha_pos"
+    - "cor_incumbent_capgarch"
+    - "turnover"
