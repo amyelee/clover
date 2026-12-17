@@ -35,10 +35,16 @@ clover workspace --continue        --spec examples/equity_timing_spec.yaml   # R
 ### Useful `tmux` Shortcuts
 | Keys | Action |
 | :--- | :--- |
-| `Ctrl+b` then `d` | Detach (keeps Clover running in the background) |
-| `Ctrl+b` then `z` | Zoom/unzoom active pane full-screen (great for copying long links/text) |
+| `Ctrl+b` then `z` | **Hide / show the right sidebar** (zooms the active pane full-screen; press again to restore split) |
 | `Ctrl+b` then `←` / `→` | Switch cursor between left chat and right sidebar |
+| `Ctrl+b` then hold `Ctrl+←` / `Ctrl+→` | Resize the left/right panel width |
+| `Ctrl+b` then `c` | Open a new `tmux` tab (great for a second independent chat) |
+| `Ctrl+b` then `0` / `1` / `2` (or `n` / `p`) | Switch between `tmux` tabs |
+| `Ctrl+b` then `[` (press `q` to exit) | Scroll up/down inside any pane (or use `PgUp`/`PgDn` directly in `agy`) |
+| `Ctrl+b` then `d` | Detach safely (everything keeps running in the background) |
+| `Ctrl+b` then `x` then `y` | Close the currently active pane |
 | `tmux attach -t clover` | Reconnect to your running workspace later |
+| `tmux set -g mouse on` | Enable mouse-wheel scrolling and click-to-focus/drag-to-resize panes |
 
 ---
 
@@ -84,8 +90,35 @@ You don't need to run sweep commands by hand—just talk naturally in the left p
 
 ---
 
-## 5. Quick Troubleshooting
+## 5. Starting a Different Project & Running Multiple Chats
+
+### Start a new project
+1. Copy `examples/equity_timing_spec.yaml` into a new folder (e.g., `~/research/<new_project>/project_spec.yaml`) and update `project_id`, `research_dir`, `target`, `decision_clock`, and `benchmark`.
+2. Launch it in its own named `tmux` session so it runs side-by-side with your other projects:
+   ```bash
+   clover workspace --session clover-<new_project> --spec ~/research/<new_project>/project_spec.yaml
+   ```
+   *(All projects safely share `clover.db` and the experiment ledger—everything is isolated by `project_id`.)*
+
+### Run multiple chats at once
+* **Quick second tab in the same workspace**: Press **`Ctrl+b` then `c`**, run `clover chat --cwd <repo>` (or `--spec <spec.yaml>`), and switch tabs with **`Ctrl+b` then `0`/`1`/`2`**.
+* **Branch an existing chat**: Type **`/fork`** inside `agy` to branch into a parallel thread keeping prior context, or **`/new`** to start fresh.
+* **Exit & resume the exact same chat**: Type `/exit`, then restart with `--continue` (or find older IDs via `agy conversations list` and pass `--resume <id>`):
+  ```bash
+  tmux kill-session -t clover && clover workspace --spec <spec.yaml> --continue
+  ```
+
+### Scrolling inside chat
+* **`PgUp` / `PgDn`** (full page) or **`Shift+↑` / `Shift+↓`** (half page) directly in `agy`.
+* **Press `Esc` twice** on an empty prompt for `agy`'s full-screen transcript viewer (`q` or `Esc` to exit).
+* **`Ctrl+b` then `[`** for `tmux` scrollback (`q` to return to typing).
+
+---
+
+## 6. Quick Troubleshooting
 
 * **Nothing happened when I typed a message**: Check that the left pane shows an agent prompt (not a bare bash prompt). If you're in bash, run `clover workspace --spec ...`.
+* **Right sidebar shows `0` active agents**: Normal during interactive planning/chat—the sidebar tracks Clover's SQLite swarm queue (`clover.db`), so pools light up once you kick off `clover scout` or `clover sweep`.
 * **Wrong model opened in `tmux`**: Detach (`Ctrl+b d`) and re-run `clover workspace --provider <gemini|claude|codex> --spec ...`—Clover automatically swaps the left pane to the requested provider.
+* **Enterprise SSO expired (`Authentication expired`)**: Run `agy logout && agy` in a full-width shell (interactive `agy` shows the Enterprise Google Cloud / SSO menu, whereas `agy login --no-browser` defaults to personal OAuth). Already-running OS backtests, Claude, and Codex jobs keep running unaffected; any paused Gemini steps resume via `clover retry <step_id>` + `clover work`.
 * **Variant paused in `needs_human`**: Run `clover attention --project <id>` to read the auditor's reason; approve PIT assumptions with `clover approve-pit <run_id> --note "..."` and resume with `clover work`.
