@@ -627,6 +627,8 @@ def main(argv: list[str] | None = None) -> int:
                     check=True,
                     env=env,
                 )
+                subprocess.run(["tmux", "set-option", "-t", args.session, "history-limit", "50000"], check=False, env=env)
+                subprocess.run(["tmux", "set-option", "-t", args.session, "mouse", "on"], check=False, env=env)
                 subprocess.run(
                     ["tmux", "split-window", "-t", f"{args.session}:0", "-h", "-l", "36%", "-d", "-c", str(target_cwd), watch_cmd],
                     check=True,

@@ -6,6 +6,7 @@ import ast
 import asyncio
 import datetime
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -742,6 +743,37 @@ class TestCloverHarness(unittest.TestCase):
             self.assertEqual(tickets[0]["status"], "closed")
             self.assertEqual(tickets[0]["resolution"], "done")
             store.close()
+
+            # Verify pre/post git-dirty guard fails loudly if a read-only auditor writes a file
+            subprocess.run(["git", "-C", str(res_dir), "init", "-q"], check=True)
+            subprocess.run(["git", "-C", str(res_dir), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(res_dir), "config", "user.email", "t@example.com"], check=True)
+            subprocess.run(["git", "-C", str(res_dir), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(res_dir), "commit", "-q", "-m", "init"], check=True)
+            dirty_codex = root / "dirty_codex"
+            dirty_codex.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "from pathlib import Path\n"
+                "args = sys.argv[1:]\n"
+                "Path('features/sneaky_write.py').write_text('oops = 1\\n')\n"
+                "out_file = args[args.index('-o') + 1]\n"
+                "with open(out_file, 'w') as f:\n"
+                "    json.dump({'verdict': 'pass', 'summary': 'ok', 'blocking': [], 'cleanup': [], 'pit_measurements': [{'source': 'f1', 'decision_clock': '14:45 CT', 'measured_evidence': 'ok'}]}, f)\n"
+            )
+            dirty_codex.chmod(0o755)
+            dirty_cfg = root / "clover_dirty.yaml"
+            dirty_cfg.write_text(
+                yaml.safe_dump(
+                    {
+                        "agents": {"codex-audit": {"provider": "codex", "bin": str(dirty_codex)}},
+                        "pools": {"audit": {"concurrency": 1, "agent": "codex-audit"}},
+                    }
+                )
+            )
+            with self.assertRaises(RuntimeError) as ctx:
+                clover_main(["--db", str(db_path), "--config", str(dirty_cfg), "audit", "--spec", str(spec_file)])
+            self.assertIn("Read-only auditor modified files", str(ctx.exception))
 
 
 if __name__ == "__main__":

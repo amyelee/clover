@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import json
+import subprocess
 from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -518,6 +519,7 @@ class Orchestrator:
                     pool_cfg,
                     override=fields.get("audit_agent"),
                 )
+                before_git = self._git_porcelain(Path(spec["research_dir"]).resolve())
                 audit_out = await self.runner.run_step(
                     step_kind="audit",
                     agent_name=chosen_auditor,
@@ -530,6 +532,7 @@ class Orchestrator:
                     step_context=fields,
                 )
                 self._enforce_locked_hashes(before_hashes, locked_files)
+                self._enforce_readonly_git(Path(spec["research_dir"]).resolve(), before_git)
                 self._record_audit_learnings(spec["project_id"], fields["variant_id"], audit_out)
                 verdict = audit_out["verdict"]
 
@@ -722,6 +725,34 @@ class Orchestrator:
                     actor="auditor",
                 )
 
+    @staticmethod
+    def _git_porcelain(repo_dir: Path) -> str | None:
+        """Return git status --porcelain (ignoring logs/) if repo_dir is inside a git repo."""
+        res = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode != 0:
+            return None
+        lines = [
+            ln for ln in res.stdout.splitlines()
+            if "/logs/" not in ln and not ln[3:].startswith("logs/")
+        ]
+        return "\n".join(lines)
+
+    @classmethod
+    def _enforce_readonly_git(cls, repo_dir: Path, before: str | None) -> None:
+        """Fail loudly if a read-only auditor created, modified, or deleted repo files."""
+        if before is None:
+            return
+        after = cls._git_porcelain(repo_dir)
+        if after != before:
+            raise RuntimeError(
+                f"Read-only auditor modified files under {repo_dir}!\n"
+                f"Before:\n{before or '(clean)'}\nAfter:\n{after or '(clean)'}"
+            )
+
     async def run_curate_pass(self, *, project: str | None = None) -> dict[str, Any]:
         """Distill open learnings into Clover SKILL.md files and capped CLOVER_MEMORY.md."""
         open_learns = self.store.list_tickets(project=project, kind="learn", status="open")
@@ -796,6 +827,7 @@ class Orchestrator:
 
         locked_files = [str(p) for p in spec.get("engine", {}).get("locked_files", [])]
         before_hashes = snapshot_locked_hashes(locked_files)
+        before_git = self._git_porcelain(research_dir)
 
         tier_line = (
             "Run BOTH Tier-1 static review AND Tier-2 empirical PIT/snapshot probes."
@@ -838,6 +870,7 @@ class Orchestrator:
                 step_context={"variant_id": f"standalone_{ticket_id}", "target_paths": target_paths, "data_changed": data_changed},
             )
             self._enforce_locked_hashes(before_hashes, locked_files)
+            self._enforce_readonly_git(research_dir, before_git)
             self._record_audit_learnings(project_id, f"standalone_{ticket_id}", audit_out)
         except Exception as exc:
             self.store.close_ticket(ticket_id, resolution="failed", output={"error": str(exc)})

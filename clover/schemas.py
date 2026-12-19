@@ -35,10 +35,12 @@ CANDIDATE_SCHEMA: dict[str, Any] = {
                     "priority",
                     "data_changed",
                 ],
+                "additionalProperties": False,
             },
         },
     },
     "required": ["angle", "existing_overlap", "candidates"],
+    "additionalProperties": False,
 }
 
 BUILD_SCHEMA: dict[str, Any] = {
@@ -57,6 +59,7 @@ BUILD_SCHEMA: dict[str, Any] = {
         "lags_and_transforms",
         "smoke_check_summary",
     ],
+    "additionalProperties": False,
 }
 
 AUDIT_SCHEMA: dict[str, Any] = {
@@ -137,6 +140,7 @@ SUMMARIZE_SCHEMA: dict[str, Any] = {
         "note",
         "headline_markdown",
     ],
+    "additionalProperties": False,
 }
 
 CURATE_SCHEMA: dict[str, Any] = {
@@ -159,6 +163,7 @@ CURATE_SCHEMA: dict[str, Any] = {
                     "reference_file": {"type": "string"},
                 },
                 "required": ["skill_name", "description", "body_markdown", "source_learning_ids"],
+                "additionalProperties": False,
             },
         },
         "memory_bullets": {"type": "array", "items": {"type": "string"}},
@@ -174,6 +179,7 @@ CURATE_SCHEMA: dict[str, Any] = {
         "skipped_learning_ids",
         "summary",
     ],
+    "additionalProperties": False,
 }
 
 SCHEMAS_BY_STEP: dict[str, dict[str, Any]] = {
