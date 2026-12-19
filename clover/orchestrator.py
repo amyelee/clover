@@ -770,6 +770,95 @@ class Orchestrator:
             auto_git_commit=bool(cur_cfg.get("auto_git_commit", True)),
         )
 
+    async def run_standalone_audit(
+        self,
+        *,
+        spec_path: str | Path,
+        paths: list[str] | None = None,
+        note: str = "",
+        agent_override: str | None = None,
+        data_changed: bool = True,
+    ) -> dict[str, Any]:
+        """Run an independent read-only cross-model audit on interactive/ad-hoc project files."""
+        spec = load_project_spec(spec_path)
+        project_id = spec["project_id"]
+        research_dir = Path(str(spec["research_dir"])).expanduser().resolve()
+        logs_dir = research_dir / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+
+        target_paths = list(paths or [])
+        if not target_paths:
+            for default_sub in ("engine", "features", "scripts"):
+                if (research_dir / default_sub).exists():
+                    target_paths.append(default_sub)
+        if not target_paths:
+            target_paths = ["."]
+
+        locked_files = [str(p) for p in spec.get("engine", {}).get("locked_files", [])]
+        before_hashes = snapshot_locked_hashes(locked_files)
+
+        tier_line = (
+            "Run BOTH Tier-1 static review AND Tier-2 empirical PIT/snapshot probes."
+            if data_changed
+            else "Run Tier-1 static code, purge/look-ahead, and boundary review."
+        )
+        audit_prompt = (
+            "Audit the following project files independently (strictly read-only).\n"
+            f"- Project spec: {spec['_spec_path']}\n"
+            f"- Research workspace: {research_dir}\n"
+            f"- Target paths to audit: {json.dumps(target_paths)}\n"
+            f"- Scope note: {note or '(general PIT, look-ahead, and correctness audit)'}\n"
+            f"- Audit tier: {tier_line}\n"
+        )
+
+        pool_cfg = self.config["pools"].get("audit", {"agent": "codex-audit"})
+        chosen_auditor = self._select_pool_agent(pool_cfg, override=agent_override)
+        label = ", ".join(target_paths[:3]) + (" ..." if len(target_paths) > 3 else "")
+        ticket_id = self.store.create_ticket(
+            project=project_id,
+            kind="step",
+            pool="audit",
+            title=f"Standalone audit: {label}",
+            body=note or f"Audit paths: {target_paths}",
+            fields={"target_paths": target_paths, "data_changed": data_changed, "audit_agent": chosen_auditor},
+        )
+        self.store.claim_next(pool="audit", worker_id="standalone_audit", project=project_id)
+        log_path = logs_dir / f"standalone_audit_{ticket_id}.log"
+
+        try:
+            audit_out = await self.runner.run_step(
+                step_kind="audit",
+                agent_name=chosen_auditor,
+                prompt=audit_prompt,
+                cwd=str(research_dir),
+                add_dirs=[str(research_dir)],
+                write_allowed=False,
+                allow_bash_in_readonly=data_changed,
+                log_path=log_path,
+                step_context={"variant_id": f"standalone_{ticket_id}", "target_paths": target_paths, "data_changed": data_changed},
+            )
+            self._enforce_locked_hashes(before_hashes, locked_files)
+            self._record_audit_learnings(project_id, f"standalone_{ticket_id}", audit_out)
+        except Exception as exc:
+            self.store.close_ticket(ticket_id, resolution="failed", output={"error": str(exc)})
+            raise
+
+        verdict = audit_out["verdict"]
+        if verdict == "pass" or (verdict == "fix_cleanup" and not audit_out["blocking"] and not audit_out["cleanup"]):
+            self.store.close_ticket(ticket_id, resolution="done", output=audit_out)
+        elif verdict == "unverified_pit":
+            self.store.mark_needs_human(ticket_id, reason=f"unverified_pit: {audit_out['summary']}", output=audit_out)
+        else:
+            self.store.close_ticket(ticket_id, resolution="failed", output=audit_out)
+
+        return {
+            "ticket_id": ticket_id,
+            "project_id": project_id,
+            "agent": chosen_auditor,
+            "log_path": str(log_path),
+            **audit_out,
+        }
+
     def _enforce_locked_hashes(
         self, before_hashes: dict[str, str], locked_files: list[str]
     ) -> None:

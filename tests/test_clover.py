@@ -349,7 +349,7 @@ class TestCloverHarness(unittest.TestCase):
                 rendered_prompt_path=Path("/tmp/op.md"),
                 model="o3",
             )
-            self.assertIn('experimental_instructions_file="/tmp/op.md"', codex_argv)
+            self.assertIn('model_instructions_file="/tmp/op.md"', codex_argv)
 
     def test_05_live_prompt_refresh_and_watch_sidebar(self) -> None:
         with tempfile.TemporaryDirectory(prefix="clover_live_") as tmp:
@@ -673,6 +673,74 @@ class TestCloverHarness(unittest.TestCase):
             self.assertIn("new a", patched)
             self.assertNotIn("# not a heading", patched)
             self.assertIn("keep b", patched)
+            store.close()
+
+    def test_08_standalone_audit_command(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="clover_audit_cmd_") as tmp:
+            root = Path(tmp)
+            res_dir = root / "proj"
+            (res_dir / "features").mkdir(parents=True)
+            (res_dir / "features" / "f1.py").write_text("x = 1\n")
+            spec_file = res_dir / "project_spec.yaml"
+            spec_file.write_text(
+                yaml.safe_dump(
+                    {
+                        "project_id": "standalone_proj",
+                        "research_dir": str(res_dir),
+                        "engine": {"locked_files": []},
+                    }
+                )
+            )
+            fake_codex = root / "fake_codex"
+            fake_codex.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "args = sys.argv[1:]\n"
+                "assert args[0] == 'exec' and '-s' in args and args[args.index('-s') + 1] == 'read-only'\n"
+                "assert '-m' in args and args[args.index('-m') + 1] == 'gpt-6.3-astra'\n"
+                "out_file = args[args.index('-o') + 1]\n"
+                "with open(out_file, 'w') as f:\n"
+                "    json.dump({'verdict': 'pass', 'summary': 'Clean PIT check', 'blocking': [], 'cleanup': [], 'pit_measurements': [{'source': 'features/f1.py', 'decision_clock': '14:45 CT', 'measured_evidence': 'static lag verified'}]}, f)\n"
+            )
+            fake_codex.chmod(0o755)
+            cfg_file = root / "clover.yaml"
+            cfg_file.write_text(
+                yaml.safe_dump(
+                    {
+                        "agents": {
+                            "codex-audit": {
+                                "provider": "codex",
+                                "bin": str(fake_codex),
+                                "model": "gpt-6.3-astra",
+                            }
+                        },
+                        "pools": {"audit": {"concurrency": 2, "agent": "codex-audit"}},
+                    }
+                )
+            )
+            db_path = root / "clover.db"
+            rc = clover_main(
+                [
+                    "--db",
+                    str(db_path),
+                    "--config",
+                    str(cfg_file),
+                    "audit",
+                    "--spec",
+                    str(spec_file),
+                    "--paths",
+                    "features/f1.py",
+                    "--note",
+                    "Smoke audit check",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            store = Store(str(db_path))
+            tickets = store.list_tickets(project="standalone_proj", kind="step")
+            self.assertEqual(len(tickets), 1)
+            self.assertEqual(tickets[0]["pool"], "audit")
+            self.assertEqual(tickets[0]["status"], "closed")
+            self.assertEqual(tickets[0]["resolution"], "done")
             store.close()
 
 

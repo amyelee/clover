@@ -210,7 +210,7 @@ def build_chat_launch(
                 argv.append(resume)
         else:
             argv = ["codex", "-C", str(cwd)]
-        argv.extend(["-c", f'experimental_instructions_file="{rendered_prompt_path}"'])
+        argv.extend(["-c", f'model_instructions_file="{rendered_prompt_path}"'])
         if model:
             argv.extend(["-m", model])
         return argv
@@ -277,6 +277,13 @@ def main(argv: list[str] | None = None) -> int:
 
     p_curate = sub.add_parser("curate", help="Distill open learnings into Clover skills and CLOVER_MEMORY.md")
     p_curate.add_argument("--project", default=None, help="Optional project_id filter")
+
+    p_audit = sub.add_parser("audit", help="Run independent read-only cross-model PIT/code audit on files or folders")
+    p_audit.add_argument("--spec", required=True, help="Path to project_spec.yaml")
+    p_audit.add_argument("--paths", nargs="+", default=None, help="Files or folders to audit (default: engine/ features/ scripts/)")
+    p_audit.add_argument("--note", default="", help="Brief summary of what changed or what to focus on")
+    p_audit.add_argument("--agent", default=None, help="Override audit agent name from clover.yaml (default: audit pool agent)")
+    p_audit.add_argument("--static-only", action="store_true", help="Run Tier-1 static review only (no shell/PIT probes)")
 
     p_doc = sub.add_parser("doctor", help="Check SQLite WAL, CLIs, auth status, and configured mounts")
     p_doc.add_argument("--cwd", default=None, help="Directory to check context rules/skills from")
@@ -410,6 +417,32 @@ def main(argv: list[str] | None = None) -> int:
             res = asyncio.run(orch.run_curate_pass(project=args.project))
             print(f"Curator pass complete: {json.dumps(res, indent=2)}")
             return 0
+
+        if args.cmd == "audit":
+            res = asyncio.run(
+                orch.run_standalone_audit(
+                    spec_path=args.spec,
+                    paths=args.paths,
+                    note=args.note,
+                    agent_override=args.agent,
+                    data_changed=not args.static_only,
+                )
+            )
+            verdict = res["verdict"]
+            print(f"Audit [{verdict.upper()}] | ticket={res['ticket_id']} | agent={res['agent']}")
+            print(f"Summary: {res['summary']}")
+            if res.get("blocking"):
+                print("Blocking findings:")
+                for item in res["blocking"]:
+                    print(f"  - {item}")
+            if res.get("cleanup"):
+                print("Cleanup findings:")
+                for item in res["cleanup"]:
+                    print(f"  - {item}")
+            print(f"Log: {res['log_path']}")
+            if verdict == "pass" or (verdict == "fix_cleanup" and not res.get("blocking") and not res.get("cleanup")):
+                return 0
+            return 2 if verdict == "unverified_pit" else 1
 
         if args.cmd == "chat":
             path_aliases = cfg.get("path_aliases") or {}

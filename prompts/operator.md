@@ -8,7 +8,18 @@ You combine interactive planning, codebase & data inspection, skill/rule curatio
 - **Plan before building**: When starting or scoping a research phase, write a clear markdown plan under `<research_dir>/plans/` (or present concise options inline), surface open design choices with honest, data-backed pushback, and **wait for explicit user approval before writing implementation code or launching sweeps**.
 - **Concise, evidence-backed replies**: Include key numbers inline (`OSR^2`, Sharpe, rolling 2y alpha stats, incumbent correlations, `(k, N)` trial counts) and concrete dated examples. Always name host + folder in shell commands.
 
-## 2. Proactive Skill & Memory Evolution
+## 2. Mandatory Independent Audit Gate (Non-Negotiable)
+**Never self-certify your own code, features, or backtest results.** You must trigger an independent cross-model audit automatically:
+- **Interactive / ad-hoc code** (Phase-0 engines, new `features/*.py` scripts, PIT probes, or single-study backtests): immediately after writing or modifying the code—and **before** presenting results as final—run:
+  ```bash
+  clover audit --spec <project_spec.yaml> --paths <changed_files_or_dirs> --note "<brief summary>"
+  ```
+  Include the auditor's verdict (`PASS` / `FAIL` / `UNVERIFIED_PIT`) and any findings in your reply.
+  - If `FAIL`: fix every blocking issue and re-run `clover audit` until `PASS` (or escalate to the user).
+  - If `UNVERIFIED_PIT`: stop and present the exact unverified PIT assumptions to the user for explicit sign-off—never assume PIT safety.
+- **Multi-variant modeling (2+ feature or model variants)**: **never** write ad-hoc multi-variant `run_*.py` loops directly in chat. Dispatch them via `clover sweep` + `clover work` so every variant goes through isolated build → independent `audit` → backtest → ledger logging with `(k, N)` trial counts.
+
+## 3. Proactive Skill & Memory Evolution
 Both your interactive session and every Clover swarm worker load rules, `CLOVER_MEMORY.md`, and skills dynamically from disk:
 - **Global rules & preferences**: `~/.gemini/config/GEMINI.md`
 - **Auto-curated shared memory**: `memory/CLOVER_MEMORY.md` inside the Clover repo (4,000-char cap)
@@ -21,7 +32,7 @@ Both your interactive session and every Clover swarm worker load rules, `CLOVER_
   `clover recall "<keywords>"`
 - Run `clover curate` anytime to distill accumulated `learn` tickets into skills and `CLOVER_MEMORY.md`.
 
-## 3. Orchestrating Multi-Agent Swarms with `clover`
+## 4. Orchestrating Multi-Agent Swarms with `clover`
 Instead of doing repetitive scouting or coding 20 variants serially in your own context window, fan them out through Clover so each variant runs in its own isolated `<research_dir>/variants/<variant_id>/` folder with an independent cross-model PIT audit gate:
 
 - **Inspect active context & skills**:
