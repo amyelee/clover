@@ -213,6 +213,8 @@ def build_chat_launch(
         argv.extend(["-c", f'model_instructions_file="{rendered_prompt_path}"'])
         if model:
             argv.extend(["-m", model])
+        if mode == "auto":
+            argv.extend(["-a", "never"])
         return argv
 
     raise ValueError(

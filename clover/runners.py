@@ -304,13 +304,15 @@ class AgentRunner:
             out_path = Path(tmp) / "last_msg.json"
             schema_path.write_text(json.dumps(schema))
 
-            sandbox = "workspace-write" if write_allowed else "read-only"
+            sandbox = str(cfg.get("sandbox") or ("workspace-write" if write_allowed else "read-only"))
             argv = [
                 cfg.get("bin", "codex"),
                 "exec",
                 "-C",
                 cwd,
                 "--skip-git-repo-check",
+                "-c",
+                'approval_policy="never"',
                 "-s",
                 sandbox,
                 "--output-schema",

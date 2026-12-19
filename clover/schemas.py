@@ -77,6 +77,7 @@ AUDIT_SCHEMA: dict[str, Any] = {
                     "fix": {"type": "string"},
                 },
                 "required": ["category", "location", "issue", "fix"],
+                "additionalProperties": False,
             },
         },
         "cleanup": {
@@ -90,6 +91,7 @@ AUDIT_SCHEMA: dict[str, Any] = {
                     "fix": {"type": "string"},
                 },
                 "required": ["category", "location", "issue", "fix"],
+                "additionalProperties": False,
             },
         },
         "pit_measurements": {
@@ -102,11 +104,13 @@ AUDIT_SCHEMA: dict[str, Any] = {
                     "measured_evidence": {"type": "string"},
                 },
                 "required": ["source", "decision_clock", "measured_evidence"],
+                "additionalProperties": False,
             },
         },
         "summary": {"type": "string"},
     },
     "required": ["verdict", "blocking", "cleanup", "pit_measurements", "summary"],
+    "additionalProperties": False,
 }
 
 SUMMARIZE_SCHEMA: dict[str, Any] = {
