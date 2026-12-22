@@ -775,6 +775,71 @@ class TestCloverHarness(unittest.TestCase):
                 clover_main(["--db", str(db_path), "--config", str(dirty_cfg), "audit", "--spec", str(spec_file)])
             self.assertIn("Read-only auditor modified files", str(ctx.exception))
 
+    def test_09_project_board_and_open_dedupe(self) -> None:
+        from clover.board import discover_projects, format_board, match_project_windows, resolve_project
+
+        with tempfile.TemporaryDirectory(prefix="clover_board_") as tmp:
+            root = Path(tmp)
+            p1 = root / "alpha-1d"
+            p1.mkdir()
+            (p1 / "project_spec.yaml").write_text(
+                yaml.safe_dump({"project_id": "alpha_1d", "research_dir": str(p1)})
+            )
+            (p1 / "STATUS.md").write_text(
+                "# Project Status\n"
+                "- **Phase:** Phase 2 — Feature Engineering\n"
+                "- **Last Verified / Audit:** PASS (ste-123)\n"
+                "- **Waiting on User:** Approve lag rule\n"
+                "- **Next Step:** Run baseline walk-forward\n"
+            )
+
+            p2 = root / "unconfigured_proj"
+            p2.mkdir()
+            (p2 / "project_spec.yaml").write_text(
+                yaml.safe_dump({"project_id": "<project_name>", "research_dir": "~/research/<project_name>"})
+            )
+
+            projs = discover_projects(root)
+            self.assertEqual([p["project_id"] for p in projs], ["alpha_1d", "unconfigured_proj"])
+            self.assertTrue(projs[1]["placeholder_id"])
+
+            # Resolve by folder name OR project_id (tolerating - vs _)
+            self.assertEqual(resolve_project("alpha-1d", root)["project_id"], "alpha_1d")
+            self.assertEqual(resolve_project("alpha_1d", root)["project_id"], "alpha_1d")
+
+            fake_wins = [
+                {
+                    "session": "clover",
+                    "window_index": "0",
+                    "target": "clover:0",
+                    "window_name": "alpha_1d",
+                    "panes": [{"pane_index": "0", "cmd": "agy", "cwd": "/tmp/agy_alpha_1d", "start_cmd": ""}],
+                },
+                {
+                    "session": "clover",
+                    "window_index": "4",
+                    "target": "clover:4",
+                    "window_name": "<project_name>",
+                    "panes": [
+                        {
+                            "pane_index": "1",
+                            "cmd": "python3",
+                            "cwd": str(p2),
+                            "start_cmd": f"clover watch --spec {p2 / 'project_spec.yaml'}",
+                        }
+                    ],
+                },
+            ]
+            self.assertEqual(len(match_project_windows(projs[0], fake_wins)), 1)
+            self.assertEqual(match_project_windows(projs[1], fake_wins)[0]["target"], "clover:4")
+
+            store = Store(str(root / "board.db"))
+            board_txt = format_board(projects=projs, store=store, windows=fake_wins, research_root=str(root))
+            self.assertIn("WAIT: Approve lag rule", board_txt)
+            self.assertIn("[fix project_id in spec!]", board_txt)
+            self.assertIn("clover:4", board_txt)
+            store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

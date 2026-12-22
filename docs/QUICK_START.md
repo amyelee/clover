@@ -63,7 +63,26 @@ clover workspace --session clover-<project> --cwd ~/research/<project>
 
 ---
 
-## 4. Working Inside Your Workspace (`tmux` & Multiple Chats)
+## 4. Juggling Multiple Projects (`clover board` & `clover open`)
+
+When working on 2–5 research projects in parallel under `~/research/` (or `research_root` in `clover.yaml`):
+
+```bash
+# See all projects, their open tmux tabs, audit counts, and STATUS.md next steps in one table:
+clover board
+
+# Jump straight to a project's existing tmux tab, or launch it if closed (NEVER creates duplicate tabs!):
+clover open <project>
+
+# Cleanly close a project's tmux tab when you're done with it for the day:
+clover close <project>
+```
+
+Each project keeps a short `<research_dir>/STATUS.md` handoff summary (`Phase`, `Last Verified / Audit`, `Waiting on User`, `Next Step`) that Clover updates automatically after milestones so `clover board` always shows where every project stands.
+
+---
+
+## 5. Working Inside Your Workspace (`tmux` & Multiple Chats)
 
 `clover workspace` opens **your Lead Researcher chat on the left** (defaults to Gemini 4 Neon; pass `--provider claude` or `--provider codex` anytime) and **the live agent sidebar (`clover watch`) on the right**.
 
@@ -92,7 +111,7 @@ clover workspace --session clover-<project> --cwd ~/research/<project>
 
 ---
 
-## 5. Everyday CLI Commands
+## 6. Everyday CLI Commands
 
 ### Running Scouts & Sweeps
 | Command | What It Does |
@@ -125,7 +144,7 @@ clover workspace --session clover-<project> --cwd ~/research/<project>
 
 ---
 
-## 6. Quick Troubleshooting
+## 7. Quick Troubleshooting
 
 * **Nothing happened when I typed a message**: Check that the left pane shows an agent prompt (not a bare bash prompt). If you're in bash, run `clover workspace --session clover-<project> --spec ~/research/<project>/project_spec.yaml`.
 * **Right sidebar shows `0` active agents**: Normal during interactive planning/chat—the sidebar tracks Clover's SQLite swarm queue (`clover.db`), so pools light up once you kick off `clover scout` or `clover sweep`.

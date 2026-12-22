@@ -17,6 +17,14 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+from clover.board import (
+    discover_projects,
+    format_board,
+    is_placeholder_id,
+    list_tmux_windows,
+    match_project_windows,
+    resolve_project,
+)
 from clover.context import (
     CLOVER_ROOT,
     _clean_path,
@@ -324,6 +332,24 @@ def main(argv: list[str] | None = None) -> int:
     p_board.add_argument("--project", required=True, help="project_id")
     p_board.add_argument("--sort", default="sharpe", help="Metric key to sort by (default: sharpe)")
 
+    p_pboard = sub.add_parser("board", help="Cross-project overview of tmux tabs, audit state, and STATUS.md")
+    p_pboard.add_argument("--root", default=None, help="Parent research directory (default: research_root in clover.yaml or ~/research)")
+    p_pboard.add_argument("--watch", action="store_true", help="Refresh board continuously every 2s")
+
+    p_open = sub.add_parser("open", help="Jump to an existing project tmux tab or launch it cleanly (never duplicates)")
+    p_open.add_argument("project", help="Project ID or folder name under research_root")
+    p_open.add_argument("--provider", choices=["gemini", "claude", "codex", "agy"], default="gemini")
+    p_open.add_argument("--model", default=None, help="Optional model alias")
+    p_open.add_argument("--mode", choices=["auto", "accept-edits", "plan", "default"], default=None)
+    p_open.add_argument("--fresh", action="store_true", help="Start a fresh chat instead of resuming (--continue)")
+    p_open.add_argument("--session", default="clover", help="tmux session name (default: clover)")
+    p_open.add_argument("--root", default=None, help="Parent research directory")
+    p_open.add_argument("--dry-run", action="store_true", help="Print resolved action without running tmux")
+
+    p_close = sub.add_parser("close", help="Close open tmux tab(s) for a project")
+    p_close.add_argument("project", help="Project ID or folder name under research_root")
+    p_close.add_argument("--root", default=None, help="Parent research directory")
+
     args = parser.parse_args(argv)
     cfg = load_clover_config(args.config)
     ledger_path = args.ledger
@@ -539,11 +565,177 @@ def main(argv: list[str] | None = None) -> int:
             except KeyboardInterrupt:
                 return 0
 
+        if args.cmd == "board":
+            path_aliases = cfg.get("path_aliases") or {}
+            res_root = _clean_path(
+                Path(args.root or cfg.get("research_root") or "~/research").expanduser(),
+                path_aliases,
+            )
+            env = _augmented_env()
+            try:
+                while True:
+                    projs = discover_projects(res_root, path_aliases)
+                    wins = list_tmux_windows(env=env)
+                    frame = format_board(projects=projs, store=store, windows=wins, research_root=res_root)
+                    if not args.watch:
+                        print(frame)
+                        return 0
+                    sys.stdout.write("\033[H\033[2J" + frame + "\n")
+                    sys.stdout.flush()
+                    time.sleep(2.0)
+            except KeyboardInterrupt:
+                return 0
+
+        if args.cmd == "close":
+            path_aliases = cfg.get("path_aliases") or {}
+            res_root = _clean_path(
+                Path(args.root or cfg.get("research_root") or "~/research").expanduser(),
+                path_aliases,
+            )
+            env = _augmented_env()
+            proj = resolve_project(args.project, res_root, path_aliases)
+            wins = match_project_windows(proj, list_tmux_windows(env=env))
+            store.close()
+            if not wins:
+                print(f"No open tmux tabs found for {proj['project_id']}.")
+                return 0
+            for w in wins:
+                subprocess.run(["tmux", "kill-window", "-t", w["target"]], check=False, env=env)
+                print(f"Closed tmux tab {w['target']} ({proj['project_id']}).")
+            return 0
+
+        if args.cmd == "open":
+            path_aliases = cfg.get("path_aliases") or {}
+            res_root = _clean_path(
+                Path(args.root or cfg.get("research_root") or "~/research").expanduser(),
+                path_aliases,
+            )
+            env = _augmented_env()
+            venv_bin = str(Path(sys.executable).resolve().parent)
+            env["PATH"] = f"{venv_bin}:{env['PATH']}"
+
+            proj = resolve_project(args.project, res_root, path_aliases)
+            if proj["placeholder_id"]:
+                print(
+                    f"Warning: {proj['spec_path']} still has placeholder project_id={proj['raw_project_id']!r}; "
+                    f"using folder name {proj['project_id']!r}."
+                )
+            wins = match_project_windows(proj, list_tmux_windows(env=env))
+            store.close()
+
+            if wins:
+                target = wins[0]["target"]
+                sess = wins[0]["session"]
+                if len(wins) > 1:
+                    dups = ", ".join(w["target"] for w in wins)
+                    print(f"Note: multiple tabs open for {proj['project_id']} ({dups}); jumping to {target}.")
+                if args.dry_run:
+                    print(f"Action: switch to existing tmux window {target} ({proj['project_id']})")
+                    return 0
+                subprocess.run(["tmux", "select-window", "-t", target], check=False, env=env)
+                if os.environ.get("TMUX"):
+                    subprocess.run(["tmux", "switch-client", "-t", target], check=False, env=env)
+                    return 0
+                os.execvpe("tmux", ["tmux", "attach-session", "-t", sess], env)
+
+            raw_exe = sys.executable
+            for raw_prefix, canonical_prefix in path_aliases.items():
+                if raw_exe.startswith(raw_prefix) and Path(canonical_prefix.rstrip("/")).exists():
+                    raw_exe = canonical_prefix + raw_exe[len(raw_prefix):]
+                    break
+            py_bin = shlex.quote(raw_exe)
+            global_flags = [f"--db {shlex.quote(_clean_path(args.db, path_aliases))}"]
+            if args.config:
+                global_flags.append(f"--config {shlex.quote(_clean_path(args.config, path_aliases))}")
+            if args.ledger:
+                global_flags.append(f"--ledger {shlex.quote(_clean_path(args.ledger, path_aliases))}")
+            base_cmd = f"{py_bin} -m clover.cli {' '.join(global_flags)}"
+
+            win_label = proj["project_id"]
+            target_cwd = proj["research_dir"]
+            resolved_spec = proj["spec_path"]
+            pane_title = f"CLOVER | {win_label} ({args.provider})"
+
+            chat_parts = [
+                base_cmd,
+                "chat",
+                f"--provider {shlex.quote(args.provider)}",
+                f"--cwd {shlex.quote(target_cwd)}",
+                f"--spec {shlex.quote(resolved_spec)}",
+            ]
+            if args.model:
+                chat_parts.append(f"--model {shlex.quote(args.model)}")
+            if args.mode:
+                chat_parts.append(f"--mode {shlex.quote(args.mode)}")
+            if not args.fresh:
+                chat_parts.append("--continue")
+            chat_cmd = " ".join(chat_parts)
+            watch_cmd = (
+                f"{base_cmd} watch --cwd {shlex.quote(target_cwd)} "
+                f"--project {shlex.quote(win_label)} --spec {shlex.quote(resolved_spec)}"
+            )
+
+            if args.dry_run:
+                print(f"Action: create new window '{win_label}' in session '{args.session}'")
+                print(f"Left pane (chat):  {chat_cmd}")
+                print(f"Right pane (watch): {watch_cmd}")
+                return 0
+
+            has_sess = subprocess.run(
+                ["tmux", "has-session", "-t", args.session],
+                capture_output=True,
+                env=env,
+            ).returncode == 0
+            if not has_sess:
+                subprocess.run(
+                    ["tmux", "new-session", "-d", "-s", args.session, "-n", win_label, "-c", target_cwd, chat_cmd],
+                    check=True,
+                    env=env,
+                )
+                subprocess.run(["tmux", "set-option", "-t", args.session, "history-limit", "50000"], check=False, env=env)
+                subprocess.run(["tmux", "set-option", "-t", args.session, "mouse", "on"], check=False, env=env)
+                win_target = f"{args.session}:0"
+            else:
+                win_target = subprocess.run(
+                    ["tmux", "new-window", "-P", "-F", "#{session_name}:#{window_index}", "-t", args.session, "-n", win_label, "-c", target_cwd, chat_cmd],
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                    env=env,
+                ).stdout.strip()
+
+            subprocess.run(["tmux", "set-window-option", "-t", win_target, "automatic-rename", "off"], check=False, env=env)
+            subprocess.run(["tmux", "set-window-option", "-t", win_target, "allow-rename", "off"], check=False, env=env)
+            subprocess.run(["tmux", "set-window-option", "-t", win_target, "pane-border-status", "top"], check=False, env=env)
+            subprocess.run(["tmux", "set-window-option", "-t", win_target, "pane-border-format", " #[bold]#{pane_title}#[default] "], check=False, env=env)
+            subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.0", "-T", pane_title], check=False, env=env)
+            subprocess.run(
+                ["tmux", "split-window", "-t", win_target, "-h", "-l", "36%", "-d", "-c", target_cwd, watch_cmd],
+                check=True,
+                env=env,
+            )
+            subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.1", "-T", f"WATCH | {win_label}"], check=False, env=env)
+            subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.0"], check=False, env=env)
+            subprocess.run(["tmux", "select-window", "-t", win_target], check=False, env=env)
+
+            if os.environ.get("TMUX"):
+                subprocess.run(["tmux", "switch-client", "-t", win_target], check=False, env=env)
+                return 0
+            os.execvpe("tmux", ["tmux", "attach-session", "-t", args.session], env)
+
         if args.cmd == "workspace":
             path_aliases = cfg.get("path_aliases") or {}
             resolved_spec = _clean_path(args.spec, path_aliases) if args.spec else None
             spec_obj = load_project_spec(resolved_spec) if resolved_spec else {}
-            proj_name = spec_obj.get("project_id", "quant") if resolved_spec else None
+            raw_pid = spec_obj.get("project_id") if resolved_spec else None
+            if resolved_spec and is_placeholder_id(raw_pid):
+                proj_name = Path(resolved_spec).parent.name
+                print(
+                    f"Warning: {resolved_spec} still has placeholder project_id={raw_pid!r}; "
+                    f"using folder name {proj_name!r}."
+                )
+            else:
+                proj_name = raw_pid or ("quant" if resolved_spec else None)
             raw_cwd = args.cwd
             if not raw_cwd and spec_obj.get("research_dir"):
                 cand_dir = Path(str(spec_obj["research_dir"])).expanduser()

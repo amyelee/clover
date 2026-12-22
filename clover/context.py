@@ -269,6 +269,9 @@ def write_operator_prompt(
         parsed = yaml.safe_load(raw_spec) or {}
         proj_name = str(parsed.get("project_id") or proj_name)
         extra.append(f"## Active Project Spec (`{_clean_path(sp)}`)\n```yaml\n{raw_spec.strip()}\n```")
+        status_md = sp.parent / "STATUS.md"
+        if status_md.is_file():
+            extra.append(f"## Current Project Status (`{_clean_path(status_md)}`)\n{status_md.read_text().strip()}")
         proj_notes = store.list_tickets(project=proj_name, kind="learn")
         if proj_notes:
             lines = ["## Recorded Project Learnings"] + [f"- {n['body']}" for n in proj_notes[-20:]]
