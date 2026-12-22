@@ -63,18 +63,18 @@ clover workspace --session clover-<project> --cwd ~/research/<project>
 
 ---
 
-## 4. Juggling Multiple Projects (`clover board` & `clover open`)
+## 4. Juggling Multiple Projects (`clover`, `clover board` & `clover open`)
 
 When working on 2–5 research projects in parallel under `~/research/` (or `research_root` in `clover.yaml`):
 
 ```bash
-# See all projects, their open tmux tabs, audit counts, and STATUS.md next steps in one table:
-clover board
+# Open Clover's 0:home command-center tab (bash on left + live project board on right):
+clover
 
-# Jump straight to a project's existing tmux tab, or launch it if closed (NEVER creates duplicate tabs!):
+# Jump straight to a project's existing tmux tab, or launch it in tab 1, 2, ... (NEVER creates duplicate tabs!):
 clover open <project>
 
-# Cleanly close a project's tmux tab when you're done with it for the day:
+# Cleanly close a project's tmux tab when you're done with it (0:home stays open):
 clover close <project>
 ```
 

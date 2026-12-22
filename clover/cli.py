@@ -232,6 +232,68 @@ def build_chat_launch(
     )
 
 
+def _ensure_home_window(
+    *,
+    session: str,
+    res_root: str,
+    board_watch_cmd: str,
+    env: dict[str, str],
+) -> str:
+    """Ensure tmux `session` has a `0:home` command-center tab (bash + live `clover board --watch`)."""
+    Path(res_root).mkdir(parents=True, exist_ok=True)
+    has_sess = subprocess.run(
+        ["tmux", "has-session", "-t", session],
+        capture_output=True,
+        env=env,
+    ).returncode == 0
+
+    if not has_sess:
+        subprocess.run(
+            ["tmux", "new-session", "-d", "-s", session, "-n", "home", "-c", res_root],
+            check=True,
+            env=env,
+        )
+        subprocess.run(["tmux", "set-option", "-t", session, "history-limit", "50000"], check=False, env=env)
+        subprocess.run(["tmux", "set-option", "-t", session, "mouse", "on"], check=False, env=env)
+        subprocess.run(["tmux", "set-option", "-t", session, "renumber-windows", "on"], check=False, env=env)
+        win_target = f"{session}:0"
+    else:
+        subprocess.run(["tmux", "set-option", "-t", session, "renumber-windows", "on"], check=False, env=env)
+        existing = subprocess.run(
+            ["tmux", "list-windows", "-t", session, "-F", "#{window_index}\t#{window_name}"],
+            capture_output=True,
+            text=True,
+            env=env,
+        ).stdout.splitlines()
+        for line in existing:
+            parts = line.split("\t", 1)
+            if len(parts) == 2 and parts[1].strip() == "home":
+                return f"{session}:{parts[0].strip()}"
+
+        first_idx = existing[0].split("\t", 1)[0].strip() if existing else "0"
+        subprocess.run(
+            ["tmux", "new-window", "-d", "-b", "-t", f"{session}:{first_idx}", "-n", "home", "-c", res_root],
+            check=True,
+            env=env,
+        )
+        subprocess.run(["tmux", "move-window", "-r", "-s", session, "-t", session], check=False, env=env)
+        win_target = f"{session}:0"
+
+    subprocess.run(["tmux", "set-window-option", "-t", win_target, "automatic-rename", "off"], check=False, env=env)
+    subprocess.run(["tmux", "set-window-option", "-t", win_target, "allow-rename", "off"], check=False, env=env)
+    subprocess.run(["tmux", "set-window-option", "-t", win_target, "pane-border-status", "top"], check=False, env=env)
+    subprocess.run(["tmux", "set-window-option", "-t", win_target, "pane-border-format", " #[bold]#{pane_title}#[default] "], check=False, env=env)
+    subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.0", "-T", f"HOME | bash ({res_root})"], check=False, env=env)
+    subprocess.run(
+        ["tmux", "split-window", "-t", win_target, "-h", "-l", "55%", "-d", "-c", res_root, board_watch_cmd],
+        check=True,
+        env=env,
+    )
+    subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.1", "-T", "CLOVER PROJECT BOARD (live every 2s)"], check=False, env=env)
+    subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.0"], check=False, env=env)
+    return win_target
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="clover",
@@ -240,7 +302,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", default=DEFAULT_DB_PATH, help="Local ext4 SQLite DB path")
     parser.add_argument("--config", default=None, help="Path to clover.yaml")
     parser.add_argument("--ledger", default=DEFAULT_LEDGER_PATH, help="Experiment JSONL ledger path")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub = parser.add_subparsers(dest="cmd", required=False)
+
+    p_home = sub.add_parser("home", help="Open Clover's 0:home command-center tab (bash + live project board)")
+    p_home.add_argument("--session", default="clover", help="tmux session name (default: clover)")
+    p_home.add_argument("--root", default=None, help="Parent research directory")
+    p_home.add_argument("--dry-run", action="store_true", help="Print resolved home command without running tmux")
 
     p_chat = sub.add_parser("chat", help="Start interactive Lead Researcher/Operator chat with rules & skills")
     p_chat.add_argument("--provider", choices=["gemini", "claude", "codex", "agy"], default="gemini")
@@ -353,6 +420,11 @@ def main(argv: list[str] | None = None) -> int:
     p_close.add_argument("--root", default=None, help="Parent research directory")
 
     args = parser.parse_args(argv)
+    if args.cmd is None:
+        args.cmd = "home"
+        args.session = "clover"
+        args.root = None
+        args.dry_run = False
     cfg = load_clover_config(args.config)
     ledger_path = args.ledger
     if ledger_path == DEFAULT_LEDGER_PATH and cfg.get("ledger_path"):
@@ -614,9 +686,53 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"No open tmux tabs found for {proj['project_id']}.")
                 return 0
             for w in wins:
+                if w["window_name"].strip() == "home":
+                    continue
                 subprocess.run(["tmux", "kill-window", "-t", w["target"]], check=False, env=env)
                 print(f"Closed tmux tab {w['target']} ({proj['project_id']}).")
             return 0
+
+        if args.cmd == "home":
+            path_aliases = cfg.get("path_aliases") or {}
+            res_root = _clean_path(
+                Path(args.root or cfg.get("research_root") or "~/research").expanduser(),
+                path_aliases,
+            )
+            env = _augmented_env()
+            venv_bin = str(Path(sys.executable).resolve().parent)
+            env["PATH"] = f"{venv_bin}:{env['PATH']}"
+
+            raw_exe = sys.executable
+            for raw_prefix, canonical_prefix in path_aliases.items():
+                if raw_exe.startswith(raw_prefix) and Path(canonical_prefix.rstrip("/")).exists():
+                    raw_exe = canonical_prefix + raw_exe[len(raw_prefix):]
+                    break
+            py_bin = shlex.quote(raw_exe)
+            global_flags = [f"--db {shlex.quote(_clean_path(args.db, path_aliases))}"]
+            if args.config:
+                global_flags.append(f"--config {shlex.quote(_clean_path(args.config, path_aliases))}")
+            if args.ledger:
+                global_flags.append(f"--ledger {shlex.quote(_clean_path(args.ledger, path_aliases))}")
+            board_watch_cmd = f"{py_bin} -m clover.cli {' '.join(global_flags)} board --root {shlex.quote(res_root)} --watch"
+            store.close()
+
+            if args.dry_run:
+                print(f"Session: {args.session} (0:home)")
+                print(f"Left pane (bash):   cd {res_root}")
+                print(f"Right pane (board): {board_watch_cmd}")
+                return 0
+
+            home_target = _ensure_home_window(
+                session=args.session,
+                res_root=res_root,
+                board_watch_cmd=board_watch_cmd,
+                env=env,
+            )
+            subprocess.run(["tmux", "select-window", "-t", home_target], check=False, env=env)
+            if os.environ.get("TMUX"):
+                subprocess.run(["tmux", "switch-client", "-t", home_target], check=False, env=env)
+                return 0
+            os.execvpe("tmux", ["tmux", "attach-session", "-t", args.session], env)
 
         if args.cmd == "open":
             path_aliases = cfg.get("path_aliases") or {}
@@ -701,28 +817,20 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Right pane (watch): {watch_cmd}")
                 return 0
 
-            has_sess = subprocess.run(
-                ["tmux", "has-session", "-t", args.session],
-                capture_output=True,
+            board_watch_cmd = f"{base_cmd} board --root {shlex.quote(res_root)} --watch"
+            _ensure_home_window(
+                session=args.session,
+                res_root=res_root,
+                board_watch_cmd=board_watch_cmd,
                 env=env,
-            ).returncode == 0
-            if not has_sess:
-                subprocess.run(
-                    ["tmux", "new-session", "-d", "-s", args.session, "-n", win_label, "-c", target_cwd, chat_cmd],
-                    check=True,
-                    env=env,
-                )
-                subprocess.run(["tmux", "set-option", "-t", args.session, "history-limit", "50000"], check=False, env=env)
-                subprocess.run(["tmux", "set-option", "-t", args.session, "mouse", "on"], check=False, env=env)
-                win_target = f"{args.session}:0"
-            else:
-                win_target = subprocess.run(
-                    ["tmux", "new-window", "-P", "-F", "#{session_name}:#{window_index}", "-t", args.session, "-n", win_label, "-c", target_cwd, chat_cmd],
-                    capture_output=True,
-                    text=True,
-                    check=True,
-                    env=env,
-                ).stdout.strip()
+            )
+            win_target = subprocess.run(
+                ["tmux", "new-window", "-P", "-F", "#{session_name}:#{window_index}", "-t", args.session, "-n", win_label, "-c", target_cwd, chat_cmd],
+                capture_output=True,
+                text=True,
+                check=True,
+                env=env,
+            ).stdout.strip()
 
             subprocess.run(["tmux", "set-window-option", "-t", win_target, "automatic-rename", "off"], check=False, env=env)
             subprocess.run(["tmux", "set-window-option", "-t", win_target, "allow-rename", "off"], check=False, env=env)

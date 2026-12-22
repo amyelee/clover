@@ -840,6 +840,9 @@ class TestCloverHarness(unittest.TestCase):
             self.assertIn("clover:4", board_txt)
             store.close()
 
+            rc_home = clover_main(["--db", str(root / "board.db"), "home", "--root", str(root), "--dry-run"])
+            self.assertEqual(rc_home, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
