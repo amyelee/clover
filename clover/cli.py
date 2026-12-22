@@ -385,10 +385,10 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--daemon", action="store_true", help="Keep polling continuously after queue drains")
 
     p_status = sub.add_parser("status", help="Show live queue, active pools, and run counts")
-    p_status.add_argument("--project", help="Filter by project_id")
+    p_status.add_argument("--project", default=os.environ.get("CLOVER_PROJECT"), help="Filter by project_id (defaults to $CLOVER_PROJECT)")
 
     p_attn = sub.add_parser("attention", help="List runs waiting on human decision (unverified_pit / failed)")
-    p_attn.add_argument("--project", help="Filter by project_id")
+    p_attn.add_argument("--project", default=os.environ.get("CLOVER_PROJECT"), help="Filter by project_id (defaults to $CLOVER_PROJECT)")
 
     p_app = sub.add_parser("approve-pit", help="Approve an unverified_pit audit and resume backtest")
     p_app.add_argument("ticket_id", help="Run ID or Audit Step ID")
@@ -398,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
     p_retry.add_argument("step_id", help="Step ticket ID to reopen")
 
     p_board = sub.add_parser("leaderboard", help="Show ranked experiment scorecard with (k, N) plateau stats")
-    p_board.add_argument("--project", required=True, help="project_id")
+    p_board.add_argument("--project", default=os.environ.get("CLOVER_PROJECT"), help="project_id (defaults to $CLOVER_PROJECT)")
     p_board.add_argument("--sort", default="sharpe", help="Metric key to sort by (default: sharpe)")
 
     p_pboard = sub.add_parser("board", help="Cross-project overview of tmux tabs, audit state, and STATUS.md")
@@ -768,6 +768,15 @@ def main(argv: list[str] | None = None) -> int:
                 if args.dry_run:
                     print(f"Action: switch to existing tmux window {target} ({proj['project_id']})")
                     return 0
+                if len(live_wins[0].get("panes", [])) == 2:
+                    win_label = proj["project_id"]
+                    target_cwd = proj["research_dir"]
+                    subprocess.run(
+                        ["tmux", "split-window", "-t", f"{target}.1", "-v", "-l", "36%", "-d", "-c", target_cwd, "-e", f"CLOVER_PROJECT={win_label}"],
+                        check=False,
+                        env=env,
+                    )
+                    subprocess.run(["tmux", "select-pane", "-t", f"{target}.2", "-T", f"SHELL | {win_label} ({target_cwd})"], check=False, env=env)
                 subprocess.run(["tmux", "select-window", "-t", target], check=False, env=env)
                 if os.environ.get("TMUX"):
                     subprocess.run(["tmux", "switch-client", "-t", target], check=False, env=env)
@@ -813,8 +822,9 @@ def main(argv: list[str] | None = None) -> int:
 
             if args.dry_run:
                 print(f"Action: create new window '{win_label}' in session '{args.session}'")
-                print(f"Left pane (chat):  {chat_cmd}")
-                print(f"Right pane (watch): {watch_cmd}")
+                print(f"Left pane (chat):         {chat_cmd}")
+                print(f"Top-right pane (watch):   {watch_cmd}")
+                print(f"Bottom-right pane (bash): cd {target_cwd} (CLOVER_PROJECT={win_label})")
                 return 0
 
             board_watch_cmd = f"{base_cmd} board --root {shlex.quote(res_root)} --watch"
@@ -838,11 +848,17 @@ def main(argv: list[str] | None = None) -> int:
             subprocess.run(["tmux", "set-window-option", "-t", win_target, "pane-border-format", " #[bold]#{pane_title}#[default] "], check=False, env=env)
             subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.0", "-T", pane_title], check=False, env=env)
             subprocess.run(
-                ["tmux", "split-window", "-t", win_target, "-h", "-l", "36%", "-d", "-c", target_cwd, watch_cmd],
+                ["tmux", "split-window", "-t", f"{win_target}.0", "-h", "-l", "38%", "-d", "-c", target_cwd, watch_cmd],
                 check=True,
                 env=env,
             )
             subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.1", "-T", f"WATCH | {win_label}"], check=False, env=env)
+            subprocess.run(
+                ["tmux", "split-window", "-t", f"{win_target}.1", "-v", "-l", "36%", "-d", "-c", target_cwd, "-e", f"CLOVER_PROJECT={win_label}"],
+                check=True,
+                env=env,
+            )
+            subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.2", "-T", f"SHELL | {win_label} ({target_cwd})"], check=False, env=env)
             subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.0"], check=False, env=env)
             subprocess.run(["tmux", "select-window", "-t", win_target], check=False, env=env)
 
@@ -933,11 +949,18 @@ def main(argv: list[str] | None = None) -> int:
                 ).stdout.strip().splitlines()
                 if len(panes) <= 1:
                     subprocess.run(
-                        ["tmux", "split-window", "-h", "-l", "36%", "-d", "-c", str(target_cwd), watch_cmd],
+                        ["tmux", "split-window", "-h", "-l", "38%", "-d", "-c", str(target_cwd), watch_cmd],
                         check=False,
                         env=env,
                     )
                     subprocess.run(["tmux", "select-pane", "-t", ".1", "-T", f"WATCH | {win_label}"], check=False, env=env)
+                    subprocess.run(
+                        ["tmux", "split-window", "-t", ".1", "-v", "-l", "36%", "-d", "-c", str(target_cwd), "-e", f"CLOVER_PROJECT={win_label}"],
+                        check=False,
+                        env=env,
+                    )
+                    subprocess.run(["tmux", "select-pane", "-t", ".2", "-T", f"SHELL | {win_label} ({target_cwd})"], check=False, env=env)
+                    subprocess.run(["tmux", "select-pane", "-t", ".0"], check=False, env=env)
                 os.chdir(target_cwd)
                 os.execvpe(
                     sys.executable,
@@ -964,11 +987,17 @@ def main(argv: list[str] | None = None) -> int:
                 subprocess.run(["tmux", "set-window-option", "-t", f"{args.session}:0", "pane-border-format", " #[bold]#{pane_title}#[default] "], check=False, env=env)
                 subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.0", "-T", pane_title], check=False, env=env)
                 subprocess.run(
-                    ["tmux", "split-window", "-t", f"{args.session}:0", "-h", "-l", "36%", "-d", "-c", str(target_cwd), watch_cmd],
+                    ["tmux", "split-window", "-t", f"{args.session}:0.0", "-h", "-l", "38%", "-d", "-c", str(target_cwd), watch_cmd],
                     check=True,
                     env=env,
                 )
                 subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.1", "-T", f"WATCH | {win_label}"], check=False, env=env)
+                subprocess.run(
+                    ["tmux", "split-window", "-t", f"{args.session}:0.1", "-v", "-l", "36%", "-d", "-c", str(target_cwd), "-e", f"CLOVER_PROJECT={win_label}"],
+                    check=True,
+                    env=env,
+                )
+                subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.2", "-T", f"SHELL | {win_label} ({target_cwd})"], check=False, env=env)
                 subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.0"], check=False, env=env)
             else:
                 # If the existing left pane was launched with a different provider, swap it cleanly
@@ -1057,7 +1086,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("Nothing waiting on human attention.")
                 return 0
             for t in items:
-                if t["kind"] == "run":
+                if t["kind"] in ("run", "step"):
                     print(f"[{t['id']}] {t['title']}\n  reason: {t['fields'].get('escalation_reason', '-')}")
             return 0
 
@@ -1078,6 +1107,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "leaderboard":
+            if not args.project:
+                sys.exit("clover leaderboard: pass --project <project_id> (or run inside a project shell with $CLOVER_PROJECT)")
             print(format_leaderboard(args.project, ledger_path=args.ledger, sort_key=args.sort))
             return 0
 

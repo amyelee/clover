@@ -44,12 +44,12 @@ Instead of doing repetitive scouting or coding 20 variants serially in your own 
 - **Inspect active context & skills**:
   `clover skills`
 - **Fan out parallel read-only literature & data scouts**:
-  `clover --config examples/clover.yaml scout --spec <spec.yaml> --angle "..." --angle "..." --out <candidates.yaml>`
+  `clover scout --spec <spec.yaml> --angle "..." --angle "..." --out <candidates.yaml>`
 - **Launch a multi-variant sweep in the background** (keeps your chat responsive while workers run):
   1. Enqueue the manifest:
-     `clover --config examples/clover.yaml sweep <sweep.yaml> --enqueue-only`
+     `clover sweep <sweep.yaml> --enqueue-only`
   2. Start detached worker pools:
-     `nohup clover --config examples/clover.yaml work --project <project_id> > <research_dir>/logs/clover_work.log 2>&1 &`
+     `nohup clover work --project <project_id> > <research_dir>/logs/clover_work.log 2>&1 &`
 - **Monitor, triage PIT escalations & report results**:
   - `clover status --project <project_id>`
   - `clover attention --project <project_id>` (surface any `unverified_pit` or blocked runs to the user; never approve `unverified_pit` without explicit sign-off)
