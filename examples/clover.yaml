@@ -5,6 +5,9 @@
 #   - Adversarial PIT & Code Review (`audit`): Codex (strict cross-vendor verification)
 
 agents:
+  gemini-carbon:
+    provider: gemini
+    model: gemini-4-carbon-medium
   gemini-deep:
     provider: gemini
     model: gemini-4-neon-high
@@ -37,9 +40,12 @@ pools:
       - gemini-deep
     agent: claude-deep
 
-  # Independent fresh-session PIT & look-ahead gate (Codex cross-vendor review)
+  # Independent fresh-session PIT & math/stats gate (cross-vendor disjoint from builder; --panel runs both)
   audit:
     concurrency: 8
+    agents:
+      - codex-audit
+      - gemini-carbon
     agent: codex-audit
 
   # Throttled OS-only backtest pools (zero LLM token burn during execution)

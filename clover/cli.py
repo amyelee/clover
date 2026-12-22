@@ -362,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     p_audit.add_argument("--paths", nargs="+", default=None, help="Files or folders to audit (default: engine/ features/ scripts/)")
     p_audit.add_argument("--note", default="", help="Brief summary of what changed or what to focus on")
     p_audit.add_argument("--agent", default=None, help="Override audit agent name from clover.yaml (default: audit pool agent)")
+    p_audit.add_argument("--panel", action="store_true", help="Run all configured audit-pool agents in parallel (e.g. Codex + Gemini Carbon)")
     p_audit.add_argument("--static-only", action="store_true", help="Run Tier-1 static review only (no shell/PIT probes)")
 
     p_doc = sub.add_parser("doctor", help="Check SQLite WAL, CLIs, auth status, and configured mounts")
@@ -529,30 +530,54 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "audit":
-            res = asyncio.run(
-                orch.run_standalone_audit(
-                    spec_path=args.spec,
-                    paths=args.paths,
-                    note=args.note,
-                    agent_override=args.agent,
-                    data_changed=not args.static_only,
-                )
-            )
-            verdict = res["verdict"]
-            print(f"Audit [{verdict.upper()}] | ticket={res['ticket_id']} | agent={res['agent']}")
-            print(f"Summary: {res['summary']}")
-            if res.get("blocking"):
-                print("Blocking findings:")
-                for item in res["blocking"]:
-                    print(f"  - {item}")
-            if res.get("cleanup"):
-                print("Cleanup findings:")
-                for item in res["cleanup"]:
-                    print(f"  - {item}")
-            print(f"Log: {res['log_path']}")
-            if verdict == "pass" or (verdict == "fix_cleanup" and not res.get("blocking") and not res.get("cleanup")):
-                return 0
-            return 2 if verdict == "unverified_pit" else 1
+            if args.panel:
+                pool_cfg = cfg.get("pools", {}).get("audit", {"agent": "codex-audit"})
+                panel_agents = list(pool_cfg.get("agents") or [pool_cfg.get("agent", "codex-audit")])
+                async def _run_panel() -> list[dict[str, Any]]:
+                    return await asyncio.gather(
+                        *(
+                            orch.run_standalone_audit(
+                                spec_path=args.spec,
+                                paths=args.paths,
+                                note=args.note,
+                                agent_override=str(ag),
+                                data_changed=not args.static_only,
+                            )
+                            for ag in panel_agents
+                        )
+                    )
+                results = asyncio.run(_run_panel())
+            else:
+                results = [
+                    asyncio.run(
+                        orch.run_standalone_audit(
+                            spec_path=args.spec,
+                            paths=args.paths,
+                            note=args.note,
+                            agent_override=args.agent,
+                            data_changed=not args.static_only,
+                        )
+                    )
+                ]
+
+            exit_code = 0
+            for res in results:
+                verdict = res["verdict"]
+                print(f"Audit [{verdict.upper()}] | ticket={res['ticket_id']} | agent={res['agent']}")
+                print(f"Summary: {res['summary']}")
+                if res.get("blocking"):
+                    print("Blocking findings:")
+                    for item in res["blocking"]:
+                        print(f"  - {item}")
+                if res.get("cleanup"):
+                    print("Cleanup findings:")
+                    for item in res["cleanup"]:
+                        print(f"  - {item}")
+                print(f"Log: {res['log_path']}")
+                passed = verdict == "pass" or (verdict == "fix_cleanup" and not res.get("blocking") and not res.get("cleanup"))
+                if not passed:
+                    exit_code = 1 if verdict != "unverified_pit" else max(exit_code, 2)
+            return exit_code
 
         if args.cmd == "chat":
             path_aliases = cfg.get("path_aliases") or {}

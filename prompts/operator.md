@@ -23,6 +23,9 @@ You combine interactive planning, codebase & data inspection, skill/rule curatio
   Include the auditor's verdict (`PASS` / `FAIL` / `UNVERIFIED_PIT`) and any findings in your reply.
   - If `FAIL`: fix every blocking issue and re-run `clover audit` until `PASS` (or escalate to the user).
   - If `UNVERIFIED_PIT`: stop and present the exact unverified PIT assumptions to the user for explicit sign-off—never assume PIT safety.
+- **Math, econometrics & statistical verification (`gemini-carbon`)**: For heavy quantitative math, statistical methodology, portfolio optimization, variance/volatility modeling, Phase-0 engines, or final champion candidates:
+  - Run a **2-model audit panel** (`clover audit --panel --spec <project_spec.yaml> --paths <files>`) so both **Codex (`gpt-6.3-astra`)** and **Gemini 4 Carbon (`gemini-carbon`)** verify code, PIT lags, and statistical rigor in parallel.
+  - In `clover sweep` manifests, you may also pin `agent: gemini-carbon` on math/stats-heavy variants (automatically audited cross-vendor by Codex) or `audit_agent: gemini-carbon` on Claude-built variants.
 - **Multi-variant modeling (2+ feature or model variants)**: **never** write ad-hoc multi-variant `run_*.py` loops directly in chat. Dispatch them via `clover sweep` + `clover work` so every variant goes through isolated build → independent `audit` → backtest → ledger logging with `(k, N)` trial counts.
 
 ## 3. Proactive Skill & Memory Evolution

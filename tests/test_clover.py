@@ -845,6 +845,28 @@ class TestCloverHarness(unittest.TestCase):
             rc_reauth = clover_main(["--db", str(root / "board.db"), "reauth", "--root", str(root), "--dry-run"])
             self.assertEqual(rc_reauth, 0)
 
+            # Verify disjoint-provider audit routing (gemini build -> codex only; claude build -> alternates codex/carbon)
+            orch_cfg = {
+                "agents": {
+                    "claude-deep": {"provider": "claude"},
+                    "gemini-deep": {"provider": "gemini"},
+                    "gemini-carbon": {"provider": "gemini"},
+                    "codex-audit": {"provider": "codex"},
+                },
+                "pools": {"audit": {"agents": ["codex-audit", "gemini-carbon"], "agent": "codex-audit"}},
+            }
+            st2 = Store(str(root / "disjoint.db"))
+            orch2 = Orchestrator(store=st2, config=orch_cfg, ledger_path=str(root / "l.jsonl"))
+            self.assertEqual(
+                orch2._select_pool_agent(orch_cfg["pools"]["audit"], index_hint=1, exclude_provider="gemini"),
+                "codex-audit",
+            )
+            self.assertEqual(
+                orch2._select_pool_agent(orch_cfg["pools"]["audit"], index_hint=1, exclude_provider="claude"),
+                "gemini-carbon",
+            )
+            st2.close()
+
 
 if __name__ == "__main__":
     unittest.main()

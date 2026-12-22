@@ -440,13 +440,20 @@ class Orchestrator:
         *,
         index_hint: int = 0,
         override: str | None = None,
+        exclude_provider: str | None = None,
     ) -> str:
-        """Pick per-variant override, round-robin from `agents` list, or fallback to `agent`."""
+        """Pick per-variant override, disjoint-provider round-robin from `agents`, or fallback to `agent`."""
         if override:
             return str(override)
         agents_list = pool_cfg.get("agents")
         if isinstance(agents_list, list) and agents_list:
-            return str(agents_list[index_hint % len(agents_list)])
+            candidates = [str(a) for a in agents_list]
+            if exclude_provider:
+                agents_cfg = self.config.get("agents") or {}
+                disjoint = [a for a in candidates if (agents_cfg.get(a) or {}).get("provider") != exclude_provider]
+                if disjoint:
+                    candidates = disjoint
+            return candidates[index_hint % len(candidates)]
         return str(pool_cfg["agent"])
 
     async def _execute_claimed_step(self, ticket: dict[str, Any], pool_name: str) -> str:
@@ -515,9 +522,13 @@ class Orchestrator:
                     f"- Entrypoint command: {build_out.get('entrypoint_command', '')}\n"
                     f"- Audit tier: {tier_line}\n"
                 )
+                build_agent = fields.get("build_agent") or (build_t or {}).get("fields", {}).get("build_agent")
+                build_provider = (self.config.get("agents", {}).get(str(build_agent or "")) or {}).get("provider")
                 chosen_auditor = self._select_pool_agent(
                     pool_cfg,
+                    index_hint=int(fields.get("variant_index", 0)),
                     override=fields.get("audit_agent"),
+                    exclude_provider=build_provider,
                 )
                 before_git = self._git_porcelain(Path(spec["research_dir"]).resolve())
                 audit_out = await self.runner.run_step(
