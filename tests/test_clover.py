@@ -842,6 +842,8 @@ class TestCloverHarness(unittest.TestCase):
 
             rc_home = clover_main(["--db", str(root / "board.db"), "home", "--root", str(root), "--dry-run"])
             self.assertEqual(rc_home, 0)
+            rc_reauth = clover_main(["--db", str(root / "board.db"), "reauth", "--root", str(root), "--dry-run"])
+            self.assertEqual(rc_reauth, 0)
 
 
 if __name__ == "__main__":

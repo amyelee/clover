@@ -76,6 +76,9 @@ clover open <project>
 
 # Cleanly close a project's tmux tab when you're done with it (0:home stays open):
 clover close <project>
+
+# After 12h Enterprise SSO expiry: log in ONCE and auto-refresh all open project tabs:
+clover reauth
 ```
 
 Each project keeps a short `<research_dir>/STATUS.md` handoff summary (`Phase`, `Last Verified / Audit`, `Waiting on User`, `Next Step`) that Clover updates automatically after milestones so `clover board` always shows where every project stands.

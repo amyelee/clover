@@ -419,6 +419,14 @@ def main(argv: list[str] | None = None) -> int:
     p_close.add_argument("project", help="Project ID or folder name under research_root")
     p_close.add_argument("--root", default=None, help="Parent research directory")
 
+    p_reauth = sub.add_parser("reauth", help="Log in to agy once and auto-refresh all open project tabs in-place")
+    p_reauth.add_argument("--refresh-only", action="store_true", help="Skip agy logout/login and just refresh all open project tabs")
+    p_reauth.add_argument("--provider", choices=["gemini", "claude", "codex", "agy"], default="gemini")
+    p_reauth.add_argument("--model", default=None, help="Optional model alias")
+    p_reauth.add_argument("--mode", choices=["auto", "accept-edits", "plan", "default"], default=None)
+    p_reauth.add_argument("--root", default=None, help="Parent research directory")
+    p_reauth.add_argument("--dry-run", action="store_true", help="Print tabs that would be refreshed without running")
+
     args = parser.parse_args(argv)
     if args.cmd is None:
         args.cmd = "home"
@@ -690,6 +698,102 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 subprocess.run(["tmux", "kill-window", "-t", w["target"]], check=False, env=env)
                 print(f"Closed tmux tab {w['target']} ({proj['project_id']}).")
+            return 0
+
+        if args.cmd == "reauth":
+            path_aliases = cfg.get("path_aliases") or {}
+            res_root = _clean_path(
+                Path(args.root or cfg.get("research_root") or "~/research").expanduser(),
+                path_aliases,
+            )
+            env = _augmented_env()
+            venv_bin = str(Path(sys.executable).resolve().parent)
+            env["PATH"] = f"{venv_bin}:{env['PATH']}"
+            store.close()
+
+            if not args.refresh_only and not args.dry_run and args.provider in ("gemini", "agy"):
+                print("Step 1/2: Signing in to agy (complete SSO, then type /exit to refresh all open tabs)...")
+                subprocess.run(["agy", "logout"], check=False, env=env)
+                rc_login = subprocess.run(["agy"], check=False, env=env).returncode
+                if rc_login != 0:
+                    print(f"agy exited with code {rc_login}; skipping tab refresh.")
+                    return rc_login
+
+            raw_exe = sys.executable
+            for raw_prefix, canonical_prefix in path_aliases.items():
+                if raw_exe.startswith(raw_prefix) and Path(canonical_prefix.rstrip("/")).exists():
+                    raw_exe = canonical_prefix + raw_exe[len(raw_prefix):]
+                    break
+            py_bin = shlex.quote(raw_exe)
+            global_flags = [f"--db {shlex.quote(_clean_path(args.db, path_aliases))}"]
+            if args.config:
+                global_flags.append(f"--config {shlex.quote(_clean_path(args.config, path_aliases))}")
+            if args.ledger:
+                global_flags.append(f"--ledger {shlex.quote(_clean_path(args.ledger, path_aliases))}")
+            base_cmd = f"{py_bin} -m clover.cli {' '.join(global_flags)}"
+
+            projs = discover_projects(res_root, path_aliases)
+            windows = list_tmux_windows(env=env)
+            refreshed: list[str] = []
+
+            for w in windows:
+                if w["window_name"].strip() == "home" and len(w.get("panes", [])) >= 2 and not args.dry_run:
+                    board_watch_cmd = f"{base_cmd} board --root {shlex.quote(res_root)} --watch"
+                    subprocess.run(
+                        ["tmux", "respawn-pane", "-k", "-t", f"{w['target']}.1", "-c", res_root, board_watch_cmd],
+                        check=False,
+                        env=env,
+                    )
+                    subprocess.run(["tmux", "select-pane", "-t", f"{w['target']}.1", "-T", "CLOVER PROJECT BOARD (live every 2s)"], check=False, env=env)
+
+            for proj in projs:
+                wins = match_project_windows(proj, windows)
+                if not wins:
+                    continue
+                win_label = proj["project_id"]
+                target_cwd = proj["research_dir"]
+                resolved_spec = proj["spec_path"]
+                pane_title = f"CLOVER | {win_label} ({args.provider})"
+
+                chat_parts = [
+                    base_cmd,
+                    "chat",
+                    f"--provider {shlex.quote(args.provider)}",
+                    f"--cwd {shlex.quote(target_cwd)}",
+                    f"--spec {shlex.quote(resolved_spec)}",
+                    "--continue",
+                ]
+                if args.model:
+                    chat_parts.append(f"--model {shlex.quote(args.model)}")
+                if args.mode:
+                    chat_parts.append(f"--mode {shlex.quote(args.mode)}")
+                chat_cmd = " ".join(chat_parts)
+
+                for w in wins:
+                    t = w["target"]
+                    if args.dry_run:
+                        print(f"Would refresh {t} ({win_label}) -> {chat_cmd}")
+                        refreshed.append(f"{t} ({win_label})")
+                        continue
+                    subprocess.run(
+                        ["tmux", "respawn-pane", "-k", "-t", f"{t}.0", "-c", target_cwd, chat_cmd],
+                        check=False,
+                        env=env,
+                    )
+                    subprocess.run(["tmux", "select-pane", "-t", f"{t}.0", "-T", pane_title], check=False, env=env)
+                    if len(w.get("panes", [])) == 2:
+                        subprocess.run(
+                            ["tmux", "split-window", "-t", f"{t}.1", "-v", "-l", "36%", "-d", "-c", target_cwd, "-e", f"CLOVER_PROJECT={win_label}"],
+                            check=False,
+                            env=env,
+                        )
+                        subprocess.run(["tmux", "select-pane", "-t", f"{t}.2", "-T", f"SHELL | {win_label} ({target_cwd})"], check=False, env=env)
+                    refreshed.append(f"{t} ({win_label})")
+
+            if not refreshed:
+                print("No open project tabs found to refresh.")
+            else:
+                print(f"Refreshed {len(refreshed)} open tab(s): {', '.join(refreshed)}")
             return 0
 
         if args.cmd == "home":

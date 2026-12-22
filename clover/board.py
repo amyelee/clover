@@ -326,8 +326,9 @@ def format_board(
         summary_parts: list[str] = []
         if p["placeholder_id"]:
             summary_parts.append("[fix project_id in spec!]")
-        if st.get("waiting") and st["waiting"].lower() not in ("none", "n/a", "-"):
-            summary_parts.append(f"WAIT: {st['waiting']}")
+        wait_val = (st.get("waiting") or "").strip()
+        if wait_val and not wait_val.lower().startswith(("none", "n/a", "-")):
+            summary_parts.append(f"WAIT: {wait_val}")
         elif st.get("next"):
             prefix = f"{st['phase']} -> " if st.get("phase") else ""
             summary_parts.append(f"{prefix}{st['next']}")
@@ -344,8 +345,18 @@ def format_board(
     lines.extend(
         [
             "-" * 96,
-            "Commands: `clover open <project>` (jump or launch, never duplicates) | `clover close <project>`",
-            "In tmux:  `Ctrl+b <num>` switch tab | `Ctrl+b z` hide/show sidebar | `Ctrl+b d` detach safely",
+            "[QUICK COMMANDS]",
+            "  clover open <project>         Jump to tab or launch (--fresh for blank chat; never duplicates)",
+            "  clover close <project>        Close a project tab cleanly (0:home stays open)",
+            "  clover reauth                 SSO login once + refresh all open tabs (--refresh-only skips login)",
+            "  clover curate                 Distill open learnings into skills & CLOVER_MEMORY.md",
+            "  clover status | attention     Queue & PIT alerts (auto-scoped inside project shell pane)",
+            "  clover leaderboard            Ranked scorecard (--sort <metric>)",
+            "",
+            "[TMUX SHORTCUTS]",
+            "  Ctrl+b 0        Back to 0:home      | Ctrl+b <num>    Switch to tab #",
+            "  Ctrl+b arrows   Move between panes  | Ctrl+b z        Zoom / hide sidebars",
+            "  Ctrl+b d        Detach safely       | clover          Reattach to 0:home anytime",
         ]
     )
     return "\n".join(lines)
