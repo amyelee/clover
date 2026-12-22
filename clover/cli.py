@@ -788,6 +788,7 @@ def main(argv: list[str] | None = None) -> int:
                             env=env,
                         )
                         subprocess.run(["tmux", "select-pane", "-t", f"{t}.2", "-T", f"SHELL | {win_label} ({target_cwd})"], check=False, env=env)
+                    subprocess.run(["tmux", "resize-pane", "-t", f"{t}.1", "-x", "66"], check=False, env=env)
                     refreshed.append(f"{t} ({win_label})")
 
             if not refreshed:
@@ -881,6 +882,7 @@ def main(argv: list[str] | None = None) -> int:
                         env=env,
                     )
                     subprocess.run(["tmux", "select-pane", "-t", f"{target}.2", "-T", f"SHELL | {win_label} ({target_cwd})"], check=False, env=env)
+                subprocess.run(["tmux", "resize-pane", "-t", f"{target}.1", "-x", "66"], check=False, env=env)
                 subprocess.run(["tmux", "select-window", "-t", target], check=False, env=env)
                 if os.environ.get("TMUX"):
                     subprocess.run(["tmux", "switch-client", "-t", target], check=False, env=env)
@@ -952,7 +954,7 @@ def main(argv: list[str] | None = None) -> int:
             subprocess.run(["tmux", "set-window-option", "-t", win_target, "pane-border-format", " #[bold]#{pane_title}#[default] "], check=False, env=env)
             subprocess.run(["tmux", "select-pane", "-t", f"{win_target}.0", "-T", pane_title], check=False, env=env)
             subprocess.run(
-                ["tmux", "split-window", "-t", f"{win_target}.0", "-h", "-l", "38%", "-d", "-c", target_cwd, watch_cmd],
+                ["tmux", "split-window", "-t", f"{win_target}.0", "-h", "-l", "66", "-d", "-c", target_cwd, watch_cmd],
                 check=True,
                 env=env,
             )
@@ -1053,7 +1055,7 @@ def main(argv: list[str] | None = None) -> int:
                 ).stdout.strip().splitlines()
                 if len(panes) <= 1:
                     subprocess.run(
-                        ["tmux", "split-window", "-h", "-l", "38%", "-d", "-c", str(target_cwd), watch_cmd],
+                        ["tmux", "split-window", "-h", "-l", "66", "-d", "-c", str(target_cwd), watch_cmd],
                         check=False,
                         env=env,
                     )
@@ -1091,7 +1093,7 @@ def main(argv: list[str] | None = None) -> int:
                 subprocess.run(["tmux", "set-window-option", "-t", f"{args.session}:0", "pane-border-format", " #[bold]#{pane_title}#[default] "], check=False, env=env)
                 subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.0", "-T", pane_title], check=False, env=env)
                 subprocess.run(
-                    ["tmux", "split-window", "-t", f"{args.session}:0.0", "-h", "-l", "38%", "-d", "-c", str(target_cwd), watch_cmd],
+                    ["tmux", "split-window", "-t", f"{args.session}:0.0", "-h", "-l", "66", "-d", "-c", str(target_cwd), watch_cmd],
                     check=True,
                     env=env,
                 )
