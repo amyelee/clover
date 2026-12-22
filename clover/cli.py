@@ -595,8 +595,16 @@ def main(argv: list[str] | None = None) -> int:
             env = _augmented_env()
             venv_bin = str(Path(sys.executable).resolve().parent)
             env["PATH"] = f"{venv_bin}:{env['PATH']}"
+            win_label = proj_name or target_cwd.name
+            pane_title = f"CLOVER | {win_label} ({args.provider})"
 
             if os.environ.get("TMUX"):
+                subprocess.run(["tmux", "rename-window", win_label], check=False, env=env)
+                subprocess.run(["tmux", "set-window-option", "automatic-rename", "off"], check=False, env=env)
+                subprocess.run(["tmux", "set-window-option", "allow-rename", "off"], check=False, env=env)
+                subprocess.run(["tmux", "set-window-option", "pane-border-status", "top"], check=False, env=env)
+                subprocess.run(["tmux", "set-window-option", "pane-border-format", " #[bold]#{pane_title}#[default] "], check=False, env=env)
+                subprocess.run(["tmux", "select-pane", "-T", pane_title], check=False, env=env)
                 panes = subprocess.run(
                     ["tmux", "list-panes", "-F", "#{pane_id}"],
                     capture_output=True,
@@ -609,6 +617,7 @@ def main(argv: list[str] | None = None) -> int:
                         check=False,
                         env=env,
                     )
+                    subprocess.run(["tmux", "select-pane", "-t", ".1", "-T", f"WATCH | {win_label}"], check=False, env=env)
                 os.chdir(target_cwd)
                 os.execvpe(
                     sys.executable,
@@ -623,17 +632,23 @@ def main(argv: list[str] | None = None) -> int:
             ).returncode == 0
             if not has_sess:
                 subprocess.run(
-                    ["tmux", "new-session", "-d", "-s", args.session, "-c", str(target_cwd), chat_cmd],
+                    ["tmux", "new-session", "-d", "-s", args.session, "-n", win_label, "-c", str(target_cwd), chat_cmd],
                     check=True,
                     env=env,
                 )
                 subprocess.run(["tmux", "set-option", "-t", args.session, "history-limit", "50000"], check=False, env=env)
                 subprocess.run(["tmux", "set-option", "-t", args.session, "mouse", "on"], check=False, env=env)
+                subprocess.run(["tmux", "set-window-option", "-t", f"{args.session}:0", "automatic-rename", "off"], check=False, env=env)
+                subprocess.run(["tmux", "set-window-option", "-t", f"{args.session}:0", "allow-rename", "off"], check=False, env=env)
+                subprocess.run(["tmux", "set-window-option", "-t", f"{args.session}:0", "pane-border-status", "top"], check=False, env=env)
+                subprocess.run(["tmux", "set-window-option", "-t", f"{args.session}:0", "pane-border-format", " #[bold]#{pane_title}#[default] "], check=False, env=env)
+                subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.0", "-T", pane_title], check=False, env=env)
                 subprocess.run(
                     ["tmux", "split-window", "-t", f"{args.session}:0", "-h", "-l", "36%", "-d", "-c", str(target_cwd), watch_cmd],
                     check=True,
                     env=env,
                 )
+                subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.1", "-T", f"WATCH | {win_label}"], check=False, env=env)
                 subprocess.run(["tmux", "select-pane", "-t", f"{args.session}:0.0"], check=False, env=env)
             else:
                 # If the existing left pane was launched with a different provider, swap it cleanly
