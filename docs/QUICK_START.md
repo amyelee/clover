@@ -120,7 +120,7 @@ Each project tab (`clover open <project>`) opens **3 labeled panes**:
 | Command | What It Does |
 | :--- | :--- |
 | `clover scout --spec ~/research/<project>/project_spec.yaml --angle "..." --out <out.yaml>` | Fan out parallel read-only scouts and export candidate sweep YAML. |
-| `clover audit --spec ~/research/<project>/project_spec.yaml --paths engine/ features/` | Run an independent cross-vendor read-only PIT & look-ahead audit on interactive code. |
+| `clover audit --spec ~/research/<project>/project_spec.yaml --paths engine/ features/` | Run an independent cross-vendor read-only PIT & look-ahead audit (add `--panel` for Codex + Gemini Carbon in parallel). |
 | `clover sweep <sweep.yaml>` | Queue and run all variants through `build → audit → backtest → summarize`. |
 | `clover sweep <sweep.yaml> --enqueue-only` | Queue variants into SQLite without blocking your terminal. |
 | `nohup clover work --project <project> > work.log 2>&1 &` | Drain queued variants in the background. |

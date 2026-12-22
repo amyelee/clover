@@ -124,8 +124,8 @@ clover scout --spec ~/research/my_strategy/project_spec.yaml \
   --angle "Option skew term-structure conditioning" \
   --out ~/research/my_strategy/campaigns/wave1.yaml
 
-# Standalone cross-vendor PIT & look-ahead audit on interactive code:
-clover audit --spec ~/research/my_strategy/project_spec.yaml --paths engine/ features/
+# Standalone cross-vendor PIT & look-ahead audit on interactive code (`--panel` runs Codex + Gemini Carbon in parallel):
+clover audit --panel --spec ~/research/my_strategy/project_spec.yaml --paths engine/ features/
 
 # Multi-variant sweep (build -> audit -> backtest -> summarize):
 clover sweep examples/sample_sweep.yaml
