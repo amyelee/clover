@@ -19,11 +19,13 @@ import yaml
 
 from clover.board import (
     discover_projects,
+    find_latest_agy_conversation,
     format_board,
     is_placeholder_id,
     list_tmux_windows,
     match_project_windows,
     resolve_project,
+    window_has_live_chat,
 )
 from clover.context import (
     CLOVER_ROOT,
@@ -480,6 +482,8 @@ def main(argv: list[str] | None = None) -> int:
                 cand_dir = Path(str(spec_obj["research_dir"])).expanduser()
                 if cand_dir.is_dir():
                     spec_research_dir = Path(_clean_path(str(cand_dir), path_aliases))
+            if spec_research_dir is None and args.spec and Path(args.spec).is_file():
+                spec_research_dir = Path(_clean_path(str(Path(args.spec).parent), path_aliases))
             if args.cwd:
                 target_cwd = Path(_clean_path(args.cwd, path_aliases))
             elif spec_research_dir is not None:
@@ -502,14 +506,24 @@ def main(argv: list[str] | None = None) -> int:
             if spec_research_dir is not None:
                 add_dirs.append(str(spec_research_dir))
             chat_mode = args.mode if args.mode is not None else cfg.get("chat_mode", "auto")
+            effective_resume = args.resume
+            effective_continue = args.continue_last
+            if effective_continue and not effective_resume and args.provider in ("gemini", "agy"):
+                matched_cid = find_latest_agy_conversation(
+                    project_id=proj_name,
+                    research_dir=target_cwd,
+                )
+                if matched_cid:
+                    effective_resume = matched_cid
+                    effective_continue = False
             launch_argv = build_chat_launch(
                 provider=args.provider,
                 cwd=target_cwd,
                 rendered_prompt_path=prompt_file,
                 model=args.model,
                 session_name=f"clover:{proj_name}",
-                resume=args.resume,
-                continue_last=args.continue_last,
+                resume=effective_resume,
+                continue_last=effective_continue,
                 add_dirs=add_dirs,
                 mode=chat_mode,
             )
@@ -623,11 +637,17 @@ def main(argv: list[str] | None = None) -> int:
             wins = match_project_windows(proj, list_tmux_windows(env=env))
             store.close()
 
-            if wins:
-                target = wins[0]["target"]
-                sess = wins[0]["session"]
-                if len(wins) > 1:
-                    dups = ", ".join(w["target"] for w in wins)
+            live_wins = [w for w in wins if window_has_live_chat(w)]
+            stale_wins = [w for w in wins if not window_has_live_chat(w)]
+            if stale_wins and not args.dry_run:
+                for sw in stale_wins:
+                    subprocess.run(["tmux", "kill-window", "-t", sw["target"]], check=False, env=env)
+
+            if live_wins:
+                target = live_wins[0]["target"]
+                sess = live_wins[0]["session"]
+                if len(live_wins) > 1:
+                    dups = ", ".join(w["target"] for w in live_wins)
                     print(f"Note: multiple tabs open for {proj['project_id']} ({dups}); jumping to {target}.")
                 if args.dry_run:
                     print(f"Action: switch to existing tmux window {target} ({proj['project_id']})")

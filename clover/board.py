@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import datetime
+import json
 import re
+import sqlite3
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -171,6 +173,67 @@ def list_tmux_windows(env: dict[str, str] | None = None) -> list[dict[str, Any]]
             }
         )
     return list(by_win.values())
+
+
+def window_has_live_chat(win: dict[str, Any]) -> bool:
+    """Return True if the tmux window still has an active chat CLI pane (not just `clover watch`)."""
+    chat_cmds = {"agy", "claude", "codex", "node"}
+    for p in win.get("panes", []):
+        if p.get("cmd") in chat_cmds:
+            return True
+        sc = p.get("start_cmd") or ""
+        if " chat " in sc and p.get("cmd") not in {"bash", "zsh", "sh"}:
+            return True
+    return False
+
+
+def find_latest_agy_conversation(
+    *,
+    project_id: str | None,
+    research_dir: str | Path,
+    summaries_db: Path | None = None,
+) -> str | None:
+    """Find the newest interactive `agy` conversation ID for this project (survives project_id renames)."""
+    db = summaries_db or (Path.home() / ".gemini" / "antigravity-cli" / "conversation_summaries.db")
+    if not db.is_file():
+        return None
+
+    res_path = Path(research_dir).expanduser()
+    clover_root = Path(__file__).resolve().parent.parent
+    if res_path.resolve() == clover_root:
+        target_uris: set[str] = set()
+    else:
+        target_uris = {f"file://{res_path}", f"file://{res_path.resolve()}"}
+    valid_pid = project_id if not is_placeholder_id(project_id) else None
+
+    try:
+        conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        rows = conn.execute(
+            """
+            SELECT conversation_id, preview, workspace_uris
+            FROM conversation_summaries
+            WHERE nesting_depth = 0 AND agent_name = '' AND killed = 0
+            ORDER BY last_modified_time DESC
+            """
+        ).fetchall()
+        conn.close()
+    except Exception:
+        return None
+
+    fallback_hit: str | None = None
+    for cid, preview, raw_uris in rows:
+        prev = (preview or "").lstrip()
+        if prev.startswith("# Quant ") or prev.startswith("Audit the following"):
+            continue
+        try:
+            uris = set(json.loads(raw_uris or "[]"))
+        except Exception:
+            uris = set()
+        if valid_pid and any(u.endswith(f"/agy_{valid_pid}") for u in uris):
+            return str(cid)
+        if fallback_hit is None and (uris & target_uris):
+            fallback_hit = str(cid)
+    return fallback_hit
 
 
 def match_project_windows(
