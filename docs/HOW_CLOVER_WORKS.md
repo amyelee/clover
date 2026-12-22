@@ -7,19 +7,25 @@ Clover is a multi-agent research and backtesting harness. You talk to **one** Le
 ## 1. End-to-End Flow
 
 ```text
-You ──► Left Pane: Lead Researcher Chat (Gemini 4 Neon via `agy`)
-            │   Plans, inspects data, and kicks off scouts/sweeps
-            ▼
-     Clover Orchestrator (SQLite queue `clover.db` + `examples/clover.yaml`)
+You ──► Tab 0 (`0:home`): Command Center (`bash` + live `clover board --watch` across all projects)
+         │  `clover open <project>` jumps to or launches a labeled 3-pane project tab
+         ▼
+        Project Tab (Left: Lead Researcher Chat — Gemini 4 Neon via `agy`)
+         │  Strictly scoped to active `project_spec.yaml` + `STATUS.md`
+         ▼
+     Clover Orchestrator (SQLite WAL queue `clover.db` + `~/.config/clover/clover.yaml`)
        ├── 1. scout pool     ──► Gemini 3.8 Flash (parallel read-only catalog & paper scouts)
-       ├── 2. build pool     ──► Alternates Claude Opus & Gemini 4 Neon (isolated variant dirs)
-       ├── 3. audit pool     ──► Codex (fresh read-only session; checks look-ahead & PIT)
+       ├── 2. build pool     ──► Alternates Claude Opus & Gemini 4 Neon (isolated `variants/`)
+       ├── 3. audit pool     ──► Codex / GPT-6.3 Astra (fresh read-only PIT & look-ahead gate)
+       │                          ├── runs automatically on sweeps AND via mandatory `clover audit`
+       │                          ├── enforces SHA-256 locked-file + pre/post `git status` guards
        │                          └── if blocked, sends findings back to builder (up to 2 rounds)
        ├── 4. backtest pool  ──► Pure OS Python/R process (`nice -n 19`, zero LLM tokens)
        └── 5. summarize/curate ► Gemini Flash (leaderboard) + Claude Opus (skills & memory)
-            │
-            ▼
-Right Pane (`clover watch`): Live pool status, active models, PIT alerts, leaderboard & auto-sync
+         │
+         ▼
+        Right Column (68 cols): Top `clover watch` (live pools, alerts, leaderboard)
+                                Bottom `SHELL | <project>` (`bash` in `<research_dir>`, `$CLOVER_PROJECT` set)
 ```
 
 Every hypothesis gets its own folder (`<research_dir>/variants/<variant_id>/`) so many agents can build and audit at once without git merge conflicts or touching locked engine files (`locked_files`, verified by SHA-256 before and after every step).
@@ -35,7 +41,7 @@ Mixing disjoint model families (Google, Anthropic, OpenAI) avoids **self-prefere
 | **Planning & Lead Chat** (`clover workspace`) | **Gemini 4 Neon (High)** | Huge native context (1M+ tokens) to hold full repo maps, data catalogs, and plans at once, plus strong algorithmic/math synthesis ([LiveCodeBench](https://livecodebench.github.io/leaderboard.html)). |
 | **Parallel Scouting** (`scout`) | **Gemini 3.8 Flash (High)** | Fast, cheap, large-context read-only scanning across data catalogs, codebase maps, and literature. |
 | **Implementation** (`build`) | **Claude Opus + Gemini 4 Neon** *(alternating or per-variant)* | Claude Opus leads multi-file repo engineering and convention-following ([SWE-bench](https://www.swebench.com/)); Gemini Neon excels at vectorized math and large-context formulas. You can pin either per variant via `agent:` in a sweep YAML. |
-| **Adversarial Review & PIT Audit** (`audit`) | **Codex (OpenAI)** | Always cross-vendor from the builder. Codex excels at blunt critique and empirical shell probing ([Terminal-Bench](https://www.tbench.ai/); [Simon Willison](https://simonwillison.net/tags/coding-agents/)). |
+| **Adversarial Review & PIT Audit** (`audit` & `clover audit`) | **Codex (`gpt-6.3-astra`)** | Always cross-vendor from the builder. Excels at literal multi-file code review, blunt critique, and empirical shell probing ([Terminal-Bench](https://www.tbench.ai/); [Simon Willison](https://simonwillison.net/tags/coding-agents/)). Enforces strict JSON-schema output and refuses `pass` without measured PIT evidence. |
 | **Scorecard Extraction** (`summarize`) | **Gemini 3.8 Flash (High)** | Low-entropy structured JSON extraction from finished backtest outputs. |
 | **Skill & Memory Curation** (`curate`) | **Claude Opus** | Distills verified PIT traps and corrections into concise, deduplicated skills and memory bullets. |
 
@@ -60,4 +66,5 @@ Mixing disjoint model families (Google, Anthropic, OpenAI) avoids **self-prefere
 * **PIT (Point-in-Time) Audit Gate**: A mandatory fresh-session review before any backtest runs. It checks both static code (target purging, no full-sample stats) and empirical snapshots (confirming a series was actually available and unrevised before the model's decision clock). Unverifiable assumptions pause in `needs_human` until you approve them.
 * **Walk-Forward & `(k, N)` Plateau**: Every experiment is appended to an immutable JSONL ledger tracking how many trials were run in that feature family (`k`) and project (`N`), plus whether neighboring parameter choices also beat the baseline (**plateau**) or only one setting worked (**isolated spike**—likely overfitting).
 * **SQLite WAL (Write-Ahead Logging)**: Clover's local task queue (`~/.local/share/clover/clover.db`) kept on local `ext4` disk (never NFS) so dozens of concurrent workers can claim tickets atomically and survive crashes or restarts.
-* **`tmux` Workspace**: A persistent terminal session split into two panes—your interactive chat on the left and the live `clover watch` status sidebar on the right—that keeps running even if your laptop sleeps or VPN drops.
+* **`STATUS.md` Handoff Contract**: A short (~15-line) overwritten status file (`Phase`, `Last Verified / Audit`, `Waiting on User`, `Next Step`) at each project's root, automatically surfaced in `clover board` and injected into resumed chats so switching between 5+ projects takes seconds instead of scrolling chat history.
+* **`tmux` Control Plane**: A persistent terminal session anchored by **`0:home`** (`bash` + live `clover board`) plus labeled 3-pane project tabs (chat on left, 68-col `clover watch` top-right, project-scoped `bash` shell bottom-right) with 50,000-line scrollback, mouse scrolling, and tab-safe `clover open` / `clover reauth` that keep running even if your laptop sleeps or VPN drops.

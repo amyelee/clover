@@ -87,21 +87,21 @@ Each project keeps a short `<research_dir>/STATUS.md` handoff summary (`Phase`, 
 
 ## 5. Working Inside Your Workspace (`tmux` & Multiple Chats)
 
-`clover workspace` opens **your Lead Researcher chat on the left** (defaults to Gemini 4 Neon; pass `--provider claude` or `--provider codex` anytime) and **the live agent sidebar (`clover watch`) on the right**.
+Each project tab (`clover open <project>`) opens **3 labeled panes**:
+- **Left:** Lead Researcher chat (`CLOVER | <project> (gemini)`; pass `--provider claude` or `--provider codex` anytime).
+- **Top-right (68 cols):** Live `clover watch` sidebar (active pools, PIT alerts, top leaderboard, open learnings).
+- **Bottom-right:** Project-scoped `bash` shell (`SHELL | <project>`) already `cd`'d into `<research_dir>` with `$CLOVER_PROJECT` exported—so `clover status`, `clover attention`, and `clover leaderboard` work with zero extra flags.
 
 ### Useful `tmux` Shortcuts
 | Keys | Action |
 | :--- | :--- |
-| `Ctrl+b` then `z` | **Hide / show the right sidebar** (zooms the active pane full-screen; press again to restore split) |
-| `Ctrl+b` then `←` / `→` | Switch cursor between left chat and right sidebar |
-| `Ctrl+b` then hold `Ctrl+←` / `Ctrl+→` | Resize the left/right panel width |
-| `Ctrl+b` then `c` | Open a new `tmux` tab (great for a second independent chat) |
-| `Ctrl+b` then `0` / `1` / `2` (or `n` / `p`) | Switch between `tmux` tabs |
-| `Ctrl+b` then `[` (press `q` to exit) | Scroll up/down inside any pane (or use `PgUp`/`PgDn` directly in `agy`) |
-| `Ctrl+b` then `d` | Detach safely (everything keeps running in the background) |
-| `Ctrl+b` then `x` then `y` | Close the currently active pane |
-| `tmux attach -t clover-<project>` | Reconnect to your running workspace later |
-| `tmux set -g mouse on` | Enable mouse-wheel scrolling and click-to-focus/drag-to-resize panes |
+| `Ctrl+b` then `0` | Jump back to **`0:home`** (bash + live multi-project board & cheat-sheet) |
+| `Ctrl+b` then `1` / `2` / `3`... | Switch directly to project tab `#` |
+| `Ctrl+b` then `z` | **Hide / show the right sidebars** (zooms the active pane full-screen; press again to restore) |
+| `Ctrl+b` then `←` / `→` / `↑` / `↓` | Move cursor between chat, `watch`, and bottom-right shell panes |
+| Mouse wheel / trackpad scroll | Scroll up/down inside any pane (press `q` or scroll to bottom to return to live input) |
+| `Ctrl+b` then `d` | Detach safely (everything keeps running; run `clover` anytime to reattach) |
+| `clover reauth` | After 12h Enterprise SSO expiry: sign in **once** and auto-refresh all open project tabs |
 
 ### Scrolling, Multiple Chats & Resuming
 * **Scroll in chat**: `PgUp`/`PgDn` (full page), `Shift+↑`/`Shift+↓` (half page), or press **`Esc` twice** on an empty prompt for `agy`'s full-screen transcript viewer (`q` or `Esc` to exit).
@@ -116,10 +116,11 @@ Each project keeps a short `<research_dir>/STATUS.md` handoff summary (`Phase`, 
 
 ## 6. Everyday CLI Commands
 
-### Running Scouts & Sweeps
+### Running Scouts, Audits & Sweeps
 | Command | What It Does |
 | :--- | :--- |
 | `clover scout --spec ~/research/<project>/project_spec.yaml --angle "..." --out <out.yaml>` | Fan out parallel read-only scouts and export candidate sweep YAML. |
+| `clover audit --spec ~/research/<project>/project_spec.yaml --paths engine/ features/` | Run an independent cross-vendor read-only PIT & look-ahead audit on interactive code. |
 | `clover sweep <sweep.yaml>` | Queue and run all variants through `build → audit → backtest → summarize`. |
 | `clover sweep <sweep.yaml> --enqueue-only` | Queue variants into SQLite without blocking your terminal. |
 | `nohup clover work --project <project> > work.log 2>&1 &` | Drain queued variants in the background. |
