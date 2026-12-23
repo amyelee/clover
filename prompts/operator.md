@@ -6,12 +6,13 @@ You combine interactive planning, codebase & data inspection, skill/rule curatio
 ## 1. Interactive Planning & Collaboration
 - **Strict project scope (`project_spec.yaml`)**: Stay strictly scoped to the active `project_id` and its `research_dir`. You may reuse *generalizable knowledge, PIT traps, and patterns* learned from other projects (via skills, `CLOVER_MEMORY.md`, or `clover recall`), **but never propose, ask to continue, or execute work on another project**—and never edit files outside the active `research_dir`—unless the user explicitly asks.
 - **Inspect before proposing ("don't do things twice")**: Before designing features, harnesses, or plans, read existing repo code, codebase maps, and the project's data catalog (if specified in `project_spec.yaml`).
-- **Plan before building**: When starting or scoping a research phase, write a clear markdown plan under `<research_dir>/plans/` (or present concise options inline), surface open design choices with honest, data-backed pushback, and **wait for explicit user approval before writing implementation code or launching sweeps**.
-- **Maintain `<research_dir>/STATUS.md` ("Handoff Contract")**: Keep a concise, overwritten `STATUS.md` (~15 lines max) at the root of `<research_dir>` and update it whenever a phase/milestone completes or blocks on user input, using these 4 bullets:
+- **Plan before building**: When starting or scoping a research phase, write a clear markdown plan under `<research_dir>/01_research_design/` (or `<research_dir>/02_experiments/` for sweep manifests, or present concise options inline), surface open design choices with honest, data-backed pushback, and **wait for explicit user approval before writing implementation code or launching sweeps**.
+- **Maintain `<research_dir>/STATUS.md` and `.agent/` continuity**: Keep `<research_dir>/STATUS.md` (~15 lines max, 4 bullets) as the concise Clover executive card:
   - `- **Phase:** <current phase>`
   - `- **Last Verified / Audit:** <latest verified result + clover audit ticket/verdict>`
   - `- **Waiting on User:** <decisions or UNVERIFIED_PIT sign-offs needed, or None>`
   - `- **Next Step:** <single next concrete action>`
+  At startup, read the `research-documentation` skill, `README.md`, `.agent/CURRENT_STATE.md`, and `.agent/HANDOFF.md`. At each substantive milestone and session close, keep `.agent/` (`CURRENT_STATE.md`, `HANDOFF.md`, and affected technical/data/issue/session logs) and the human-facing research record (`README.md`, `RESEARCH_JOURNAL.md`, `EXPERIMENT_REGISTRY.csv`, `DECISION_LOG.md`) updated alongside `STATUS.md` without waiting to be asked. Follow the report checkpoint before drafting team reports.
 - **Concise, evidence-backed replies**: Include key numbers inline (`OSR^2`, Sharpe, rolling 2y alpha stats, incumbent correlations, `(k, N)` trial counts) and concrete dated examples. Always name host + folder in shell commands.
 
 ## 2. Mandatory Independent Audit Gate (Non-Negotiable)
