@@ -5,7 +5,7 @@ description: "Use whenever creating, editing, or restyling any HTML research rep
 
 # Plain Rmd HTML Report & Chart Visual Standard
 
-Apply this standard to **every** HTML report, technical spec, and figure generated for quantitative research. Simpler, calmer, and print-clean always beats dashboard-style styling.
+Apply this standard to **every** HTML report, technical spec, Excel comparison workbook, and figure generated for quantitative research. Simpler, calmer, and print-clean always beats dashboard-style styling. Pair this visual standard with the plain-English **Wording, Tone & Explanation Style** rules in `research-documentation` (no jargon dumps, concept before numbers/formulas, inline 3-bullet method explanations, zero AI fluff).
 
 ## Canonical Assets
 - **Bundled master stylesheet:** `references/plain_rmd.css` in this skill folder (or the workspace's `plain_rmd.css` template if configured).
