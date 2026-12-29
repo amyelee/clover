@@ -88,7 +88,7 @@ Ask me in one concise message which models to present, who will read it, what de
 
 ## Build the approved report
 
-Default to a navigable, self-contained Quarto HTML report when appropriate. Reuse existing R Markdown workflows where helpful. Write it as a presentation someone can read independently.
+Default to a navigable, self-contained HTML report styled with the **`html-report-style` skill** (canonical Plain Rmd theme in `skills/html-report-style/references/plain_rmd.css`: pure white paper, minimal sticky left TOC, classic booktabs tables, restrained slate-blue `#2C5282` accent, zero rounded cards, zero drop-shadows, zero gradients, zero pastel pill badges). Read the `html-report-style` skill before writing any report HTML or charts. Reuse existing R Markdown or Quarto workflows where helpful. Write it as a presentation someone can read independently.
 
 1. Lead with the research question, main findings, recommendation and limitations.
 2. Show the progression from initial idea through key experiments, rejected alternatives and selection decisions. Link the complete trial inventory in an appendix.
