@@ -86,6 +86,19 @@ When selected models have clean standalone scripts, verify that they reproduce t
 
 Ask me in one concise message which models to present, who will read it, what decision the team needs to make, which production versions and periods to compare, and what format or additional analyses I want. Suggest defaults based on the existing reports and ask only about unresolved choices. Wait for agreement before drafting the final report. Continue maintaining factual research records.
 
+## Wording, Tone & Explanation Style
+
+Write reports so a smart teammate reading cold can follow every idea without inspecting code or jumping to an appendix.
+
+1. **No unexplained shorthand or code identifiers in prose.** Spell out internal names, acronyms, and parameter tags on first use (`ERC` → Equal Risk Contribution, `db=0.08` → an `0.08` no-trade deadband, `rv_21_252` → trailing 21-day vs. 252-day realized volatility). Keep raw variant IDs inside tables or code footnotes.
+2. **Concept first, numbers second, formula third.** Explain *what* an idea does and *why* we tested it in 1–2 plain sentences before presenting equations or performance numbers.
+3. **One idea per sentence — no crammed metric piles.** Never pack multiple variants, weight vectors, and parenthetical stats into a single dense sentence. Put multi-variant numbers in a table and use prose for the clear takeaway.
+   - *Avoid:* "Clock-balanced 30/20/20/30 tilts 3:2 inside each clock toward close_1 and open_2 (0.543 raw; 0.548 with db=0.08). Session-asymmetric 60/40 leans 60% toward the freshly updated clock ([24/16/24/36] Open, [36/24/16/24] Close; 0.553 with db=0.10)."
+   - *Prefer:* "Split weight 50/50 between the close models (`close_1`, `close_2`) and open models (`open_1`, `open_2`), giving slightly more weight inside each group to the stronger sleeves (`30/20/20/30`). That lifts net Sharpe to `0.543` (`0.548` with an `0.08` no-trade deadband). We also tested shifting 60% of weight toward whichever models just updated at that auction (`Open` vs. `Close`), which reached `0.553`."
+4. **Explain methods inline where they appear.** Do not bury definitions in a separate "Theory Appendix" at the bottom; explain each method directly where it is introduced using the 3-bullet *Methodology → Toy example → Our result* pattern.
+5. **State scope and exclusions plainly.** Say clearly what is *not* included yet and why (e.g., excluding a different model family until a common onboarding framework is agreed on, rather than retuning weights by hand).
+6. **Natural, restrained quant voice — zero AI fluff.** Avoid promotional adjectives ("robust", "comprehensive", "cutting-edge", "leverages", "seamlessly") and dramatic banners. State caveats, noise, and open decisions directly in plain English.
+
 ## Build the approved report
 
 Default to a navigable, self-contained HTML report styled with the **`html-report-style` skill** (canonical Plain Rmd theme in `skills/html-report-style/references/plain_rmd.css`: pure white paper, minimal sticky left TOC, classic booktabs tables, restrained slate-blue `#2C5282` accent, zero rounded cards, zero drop-shadows, zero gradients, zero pastel pill badges). Read the `html-report-style` skill before writing any report HTML or charts. Reuse existing R Markdown or Quarto workflows where helpful. Write it as a presentation someone can read independently.
