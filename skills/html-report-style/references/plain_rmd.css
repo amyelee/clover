@@ -1,0 +1,611 @@
+/* ==========================================================================
+   Plain Rmd / Quarto Research Report Theme (Canonical Default)
+   Pure white paper, minimal sticky left TOC, booktabs tables, tabular nums.
+   Zero rounded cards, zero drop-shadows, zero gradients, zero pastel pills.
+   ========================================================================== */
+
+:root {
+  --bg: #FFFFFF;
+  --ink: #202428;
+  --muted: #5C6670;
+  --rule: #E3E7EB;
+  --rule-strong: #202428;
+  --accent: #2C5282;
+  --surface: #F7F9FB;
+  --neg: #9B2C2C;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14.5px;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- 2-Column Sticky TOC Layout (Custom & Pandoc) ---------- */
+.layout {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 40px 28px 72px;
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr);
+  gap: 44px;
+  align-items: start;
+}
+
+/* Pandoc standalone fallback when body is not wrapped in .layout */
+body:not(:has(.layout)) {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 40px 28px 72px;
+}
+
+nav.toc,
+nav.sidebar,
+nav#TOC {
+  position: sticky;
+  top: 28px;
+  align-self: start;
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
+  background: transparent !important;
+  color: var(--muted) !important;
+  border: none !important;
+  border-right: 1px solid var(--rule) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 4px 18px 16px 0 !important;
+  margin: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  font-size: 12.5px;
+}
+
+nav.toc h2,
+nav.sidebar h2,
+nav.toc .toc-title,
+nav#TOC::before {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted) !important;
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+  border: none !important;
+}
+
+nav#TOC::before {
+  content: "Contents";
+  display: block;
+}
+
+nav.sidebar .meta {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 0 0 12px;
+  line-height: 1.4;
+}
+
+nav.sidebar .nav-group {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #88929D;
+  margin: 12px 0 4px;
+}
+
+nav.toc ul,
+nav.sidebar ul,
+nav#TOC ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+nav#TOC ul ul {
+  padding-left: 12px;
+  margin-top: 2px;
+}
+
+nav.toc a,
+nav.sidebar a,
+nav#TOC a {
+  display: block;
+  color: var(--muted) !important;
+  text-decoration: none;
+  padding: 3.5px 0;
+  line-height: 1.35;
+  border: none !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+}
+
+nav.toc a.toc-sub,
+nav.toc a.sub {
+  padding-left: 12px;
+  font-size: 12px;
+  color: #76808A !important;
+}
+
+nav.toc a:hover,
+nav.sidebar a:hover,
+nav#TOC a:hover {
+  color: var(--accent) !important;
+  text-decoration: none;
+}
+
+main {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 !important;
+  margin: 0 !important;
+  background: transparent !important;
+}
+
+/* ---------- Flat Document Header (Neutralizes Dark Hero Banners) ---------- */
+header,
+header.hero,
+.hero,
+#title-block-header {
+  background: transparent !important;
+  background-image: none !important;
+  color: var(--ink) !important;
+  border: none !important;
+  border-bottom: 1px solid var(--rule) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 0 18px 0 !important;
+  margin: 0 0 24px 0 !important;
+}
+
+header h1,
+.hero h1,
+#title-block-header h1,
+main > h1 {
+  margin: 0 0 8px !important;
+  font-size: 25px !important;
+  font-weight: 600 !important;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--ink) !important;
+  border: none !important;
+  padding: 0 !important;
+}
+
+header p,
+.hero p,
+#title-block-header p,
+.subtitle,
+.author,
+.date,
+.meta,
+.small-muted {
+  color: var(--muted) !important;
+  font-size: 13px;
+  margin: 4px 0 0;
+  line-height: 1.5;
+}
+
+.hero-links,
+.badges {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12.5px;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* ---------- Headings & Prose ---------- */
+section,
+.slide,
+.card {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 0 36px 0 !important;
+  scroll-margin-top: 24px;
+}
+
+h2 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ink) !important;
+  margin: 34px 0 12px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid var(--rule);
+  line-height: 1.3;
+  scroll-margin-top: 24px;
+}
+
+section > h2:first-child,
+.slide > h2:first-child,
+.card > h2:first-child {
+  margin-top: 0;
+}
+
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink) !important;
+  margin: 22px 0 8px;
+  line-height: 1.35;
+}
+
+h4 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 16px 0 6px;
+}
+
+p,
+.lead {
+  margin: 0 0 13px;
+  color: var(--ink);
+  font-size: 14.5px;
+}
+
+p.lead { color: #363D45; }
+
+ul, ol {
+  margin: 0 0 14px;
+  padding-left: 20px;
+}
+
+li { margin-bottom: 5px; }
+
+hr {
+  border: none;
+  border-top: 1px solid var(--rule);
+  margin: 28px 0;
+}
+
+/* ---------- Flat Hairline KPI Strip (Zero Boxes / Colors / Shadows) ---------- */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 14px 20px;
+  padding: 12px 0 18px;
+  margin: 0 0 28px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  background: transparent !important;
+}
+
+.kpi,
+.kpi-card,
+.kpi.kpi-green,
+.kpi.kpi-orange,
+.kpi.kpi-violet,
+.kpi-card.amber,
+.kpi-card.blue,
+.kpi-card.teal {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 2px 0 !important;
+  margin: 0 !important;
+  text-align: left;
+}
+
+.kpi .lbl,
+.kpi .k-lbl,
+.kpi-card .kpi-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted) !important;
+  margin: 0 0 4px;
+}
+
+.kpi .val,
+.kpi .k-val,
+.kpi-card .kpi-val {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--accent) !important;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.kpi .sub,
+.kpi .k-sub,
+.kpi-card .kpi-sub {
+  font-size: 11.5px;
+  color: var(--muted) !important;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Two-Column & Spec Blocks (Flatten Pill Boxes) ---------- */
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin: 14px 0 18px;
+}
+
+.pill-box,
+.concept-box {
+  background: transparent !important;
+  border: none !important;
+  border-left: 2px solid var(--rule) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 2px 0 2px 16px !important;
+  margin: 16px 0 20px !important;
+}
+
+.pill-box h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--ink) !important;
+}
+
+/* ---------- Understated Callouts, Notes & Formulas ---------- */
+.callout,
+.callout-good,
+.callout-warn,
+.note-box,
+.warn,
+blockquote {
+  background: transparent !important;
+  border: none !important;
+  border-left: 3px solid #CBD5E1 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 4px 0 4px 14px !important;
+  margin: 16px 0 18px !important;
+  color: #363D45 !important;
+  font-size: 13.8px;
+}
+
+.eq,
+.eq-box,
+.formula {
+  background: var(--surface) !important;
+  border: none !important;
+  border-left: 2px solid var(--rule-strong) !important;
+  border-radius: 0 !important;
+  padding: 10px 14px !important;
+  margin: 14px 0 !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.8px;
+  overflow-x: auto;
+  color: var(--ink);
+}
+
+.eq-note {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin: -6px 0 14px;
+}
+
+/* ---------- Restrained Plain-Text Status Tags (Zero Pastel Pills) ---------- */
+.badge,
+.badge-pass,
+.badge.pass,
+.badge.drop,
+.badge.info,
+.tag,
+.tag.keep,
+.tag.drop,
+.tag.alt {
+  display: inline;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted) !important;
+}
+
+.badge-pass,
+.badge.pass,
+.tag.keep {
+  color: var(--accent) !important;
+}
+
+.badge.drop,
+.tag.drop {
+  color: var(--neg) !important;
+}
+
+/* ---------- Classic Booktabs Tables ---------- */
+.table-wrap {
+  overflow-x: auto;
+  margin: 16px 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.8px;
+  font-variant-numeric: tabular-nums;
+  margin: 16px 0 18px;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+thead tr {
+  border-top: 1.5px solid var(--rule-strong) !important;
+  border-bottom: 1px solid var(--rule-strong) !important;
+}
+
+tbody {
+  border-bottom: 1.5px solid var(--rule-strong) !important;
+}
+
+th, td {
+  padding: 6.5px 8px;
+  border: none !important;
+  border-bottom: 1px solid var(--rule) !important;
+  text-align: right;
+  vertical-align: top;
+  background: transparent !important;
+  color: var(--ink);
+}
+
+thead th {
+  font-weight: 600;
+  font-size: 11.8px;
+  color: var(--ink) !important;
+  background: transparent !important;
+  border-bottom: 1px solid var(--rule-strong) !important;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+
+th:last-child,
+td:last-child {
+  padding-right: 0;
+}
+
+tbody tr:last-child td {
+  border-bottom: none !important;
+}
+
+tr.hl td,
+tr.primary-row td {
+  background: transparent !important;
+  font-weight: 600;
+  color: var(--accent) !important;
+}
+
+td.num, th.num { text-align: right; }
+
+/* ---------- Code & Preformatted Blocks ---------- */
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.3px;
+  color: #1F2937;
+  background: transparent;
+  padding: 0;
+}
+
+pre,
+div.sourceCode {
+  background: var(--surface) !important;
+  border: 1px solid var(--rule) !important;
+  border-radius: 0 !important;
+  padding: 12px 14px !important;
+  overflow-x: auto;
+  font-size: 12.2px;
+  line-height: 1.48;
+  margin: 14px 0 18px;
+}
+
+pre code { background: transparent; padding: 0; }
+
+/* ---------- Figures & Interactive Charts ---------- */
+figure,
+.chart-box {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 20px 0 22px !important;
+}
+
+img,
+img.chart {
+  max-width: 100%;
+  width: 100%;
+  height: auto;
+  display: block;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+figcaption,
+.chart-note {
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--muted) !important;
+  line-height: 1.45;
+}
+
+/* ---------- Details / Collapsibles ---------- */
+details {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  padding: 8px 0;
+  margin: 14px 0;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+/* ---------- Footer ---------- */
+footer {
+  border-top: 1px solid var(--rule);
+  padding-top: 12px;
+  margin-top: 40px;
+  font-size: 11.5px;
+  color: var(--muted);
+  text-align: left !important;
+}
+
+/* ---------- Responsive & Print ---------- */
+@media (max-width: 860px) {
+  .layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+    padding: 24px 18px 48px;
+  }
+  nav.toc,
+  nav.sidebar,
+  nav#TOC {
+    position: static;
+    max-height: none;
+    border-right: none !important;
+    border-bottom: 1px solid var(--rule) !important;
+    padding: 0 0 14px 0 !important;
+  }
+  .two-col { grid-template-columns: 1fr; }
+}
+
+@media print {
+  .layout { grid-template-columns: 1fr; padding: 0; }
+  nav.toc, nav.sidebar, nav#TOC { display: none; }
+  body { font-size: 11pt; }
+}
