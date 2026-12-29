@@ -506,6 +506,7 @@ tr.primary-row td {
 }
 
 td.num, th.num { text-align: right; }
+td.txt, th.txt { text-align: left; }
 
 /* ---------- Code & Preformatted Blocks ---------- */
 code {
