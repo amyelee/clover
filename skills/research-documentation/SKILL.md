@@ -70,7 +70,8 @@ At startup, read local instructions, README, .agent/CURRENT_STATE.md and .agent/
 
 At each substantive milestone and session close, update the affected research records and maintain these concise agent notes.
 
-- CURRENT_STATE.md covers current objective, active candidates, verified findings and assumptions.
+- CURRENT_STATE.md starts with a 4-line **Research Objective & Scope** block (`Current Goal / Question`, `Decision to Enable`, `Explicitly Out of Scope`, `Last Confirmed: YYYY-MM-DD`), followed by active candidates, verified findings and assumptions. Keep `STATUS.md`'s top `- **Objective:**` bullet in sync with it.
+- **Goal-shift checkpoints:** Whenever findings suggest changing the goal, target, model family, scope, or deliverable, pause for a 2-line confirmation before proceeding. Once confirmed, update `STATUS.md`, `CURRENT_STATE.md`, and `README.md`, and record a short dated **Objective Pivot** (old goal → new goal + *why*) in `DECISION_LOG.md`. That pivot trail naturally forms the narrative arc of the final research paper.
 - HANDOFF.md gives the next agent an ordered task list, unfinished work, blockers, relevant paths, exact commands and expected checks.
 - TECHNICAL_NOTES.md covers architecture, environment and implementation details.
 - DATA_NOTES.md covers vendor quirks, missing observations, timestamps and alignment.
@@ -84,7 +85,7 @@ Keep agent notes concise and version-controlled where appropriate. A hidden dire
 
 When selected models have clean standalone scripts, verify that they reproduce the cited outputs. Review the original research and production reports for useful diagnostics and presentation conventions. Identify missing evidence.
 
-Ask me in one concise message which models to present, who will read it, what decision the team needs to make, which production versions and periods to compare, and what format or additional analyses I want. Suggest defaults based on the existing reports and ask only about unresolved choices. Wait for agreement before drafting the final report. Continue maintaining factual research records.
+Ask me in one concise message to confirm: (1) our current **Research Objective** and a proposed 4–5 section **paper story arc** (plus what moves to the Appendix), (2) which models, production versions, and periods to compare, and (3) who will read it, what decision it needs to enable, and any extra analyses or Excel companions wanted. Suggest defaults based on `STATUS.md`, `DECISION_LOG.md`, and existing reports, and ask only about unresolved choices. Wait for agreement before drafting the final report. Continue maintaining factual research records.
 
 ## Wording, Tone & Explanation Style
 
