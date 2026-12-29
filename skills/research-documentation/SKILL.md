@@ -70,7 +70,8 @@ At startup, read local instructions, README, .agent/CURRENT_STATE.md and .agent/
 
 At each substantive milestone and session close, update the affected research records and maintain these concise agent notes.
 
-- CURRENT_STATE.md covers current objective, active candidates, verified findings and assumptions.
+- CURRENT_STATE.md starts with a 4-line **Research Objective & Scope** block (`Current Goal / Question`, `Decision to Enable`, `Explicitly Out of Scope`, `Last Confirmed: YYYY-MM-DD`), followed by active candidates, verified findings and assumptions. Keep `STATUS.md`'s top `- **Objective:**` bullet in sync with it.
+- **Goal-shift checkpoints:** Whenever findings suggest changing the goal, target, model family, scope, or deliverable, pause for a 2-line confirmation before proceeding. Once confirmed, update `STATUS.md`, `CURRENT_STATE.md`, and `README.md`, and record a short dated **Objective Pivot** (old goal → new goal + *why*) in `DECISION_LOG.md`. That pivot trail naturally forms the narrative arc of the final research paper.
 - HANDOFF.md gives the next agent an ordered task list, unfinished work, blockers, relevant paths, exact commands and expected checks.
 - TECHNICAL_NOTES.md covers architecture, environment and implementation details.
 - DATA_NOTES.md covers vendor quirks, missing observations, timestamps and alignment.
@@ -84,20 +85,23 @@ Keep agent notes concise and version-controlled where appropriate. A hidden dire
 
 When selected models have clean standalone scripts, verify that they reproduce the cited outputs. Review the original research and production reports for useful diagnostics and presentation conventions. Identify missing evidence.
 
-Ask me in one concise message which models to present, who will read it, what decision the team needs to make, which production versions and periods to compare, and what format or additional analyses I want. Suggest defaults based on the existing reports and ask only about unresolved choices. Wait for agreement before drafting the final report. Continue maintaining factual research records.
+Ask me in one concise message to confirm: (1) our current **Research Objective** and a proposed 4–5 section **paper story arc** (plus what moves to the Appendix), (2) which models, production versions, and periods to compare, and (3) who will read it, what decision it needs to enable, and any extra analyses or Excel companions wanted. Suggest defaults based on `STATUS.md`, `DECISION_LOG.md`, and existing reports, and ask only about unresolved choices. Wait for agreement before drafting the final report. Continue maintaining factual research records.
 
 ## Wording, Tone & Explanation Style
 
-Write reports so a smart teammate reading cold can follow every idea without inspecting code or jumping to an appendix.
+Write reports like a **readable applied-finance research paper** (short, clear prose for a smart teammate reading cold), not a compliance audit log or bulleted checklist.
 
-1. **No unexplained shorthand or code identifiers in prose.** Spell out internal names, acronyms, and parameter tags on first use (`ERC` → Equal Risk Contribution, `db=0.08` → an `0.08` no-trade deadband, `rv_21_252` → trailing 21-day vs. 252-day realized volatility). Keep raw variant IDs inside tables or code footnotes.
-2. **Concept first, numbers second, formula third.** Explain *what* an idea does and *why* we tested it in 1–2 plain sentences before presenting equations or performance numbers.
-3. **One idea per sentence — no crammed metric piles.** Never pack multiple variants, weight vectors, and parenthetical stats into a single dense sentence. Put multi-variant numbers in a table and use prose for the clear takeaway.
+1. **Flowing paragraphs over bold-label bullet walls.** Use short 3–4 sentence paragraphs to tell the story and build intuition. Reserve bullets for crisp recommendations or the 3-bullet method breakdowns (*Methodology → Toy example → Our result*).
+2. **Progressive depth (Executive Summary → Intuition & Results → Details → Appendix).** Open with the research question, main findings, and recommendation plus a 1–2 sentence plain-English scope note. Move audit ticket IDs, sweep/config counts, `ddof`/rounding minutiae, and edge-case mechanics into a **Limitations & Technical Appendix** so they never clog Section 1.
+3. **No unexplained shorthand or code identifiers in prose.** Spell out internal names, acronyms, and parameter tags on first use (`ERC` → Equal Risk Contribution, `db=0.08` → an `0.08` no-trade deadband, `rv_21_252` → trailing 21-day vs. 252-day realized volatility). Keep raw variant IDs inside tables or footnotes.
+4. **Concept first, numbers second, formula third.** Explain *what* an idea does and *why* we tested it in 1–2 plain sentences before presenting equations or performance numbers.
+5. **One idea per sentence — let tables carry dense numbers.** Never cram multiple variants, weight vectors, and parenthetical stats into one sentence, and never re-narrate every cell of a table in the paragraph right below it; use prose for the 2-sentence *so-what* takeaway.
    - *Avoid:* "Clock-balanced 30/20/20/30 tilts 3:2 inside each clock toward close_1 and open_2 (0.543 raw; 0.548 with db=0.08). Session-asymmetric 60/40 leans 60% toward the freshly updated clock ([24/16/24/36] Open, [36/24/16/24] Close; 0.553 with db=0.10)."
    - *Prefer:* "Split weight 50/50 between the close models (`close_1`, `close_2`) and open models (`open_1`, `open_2`), giving slightly more weight inside each group to the stronger sleeves (`30/20/20/30`). That lifts net Sharpe to `0.543` (`0.548` with an `0.08` no-trade deadband). We also tested shifting 60% of weight toward whichever models just updated at that auction (`Open` vs. `Close`), which reached `0.553`."
-4. **Explain methods inline where they appear.** Do not bury definitions in a separate "Theory Appendix" at the bottom; explain each method directly where it is introduced using the 3-bullet *Methodology → Toy example → Our result* pattern.
-5. **State scope and exclusions plainly.** Say clearly what is *not* included yet and why (e.g., excluding a different model family until a common onboarding framework is agreed on, rather than retuning weights by hand).
-6. **Natural, restrained quant voice — zero AI fluff.** Avoid promotional adjectives ("robust", "comprehensive", "cutting-edge", "leverages", "seamlessly") and dramatic banners. State caveats, noise, and open decisions directly in plain English.
+6. **Explain methods inline where they appear.** Do not bury definitions in a separate "Theory Appendix" at the bottom; explain each method directly where it is introduced using the 3-bullet *Methodology → Toy example → Our result* pattern.
+7. **State scope and exclusions plainly.** Say clearly what is *not* included yet and why (e.g., excluding a different model family until a common onboarding framework is agreed on, rather than retuning weights by hand).
+8. **Natural, restrained quant voice — zero AI fluff.** Avoid promotional adjectives ("robust", "comprehensive", "cutting-edge", "leverages", "seamlessly") and dramatic banners. State caveats, noise, and open decisions directly in plain English.
+9. **Reference and link to exact code for easy verification.** Whenever stating a formula, feature transformation, sizing/deadband rule, or backtest metric, include a compact code pointer or clickable link (`path/to/file.py#L45-L78` or repo URL) in the feature table, formula caption, or technical appendix so the reader can verify the implementation in one click without cluttering executive prose.
 
 ## Build the approved report
 
@@ -113,4 +117,4 @@ Default to a navigable, self-contained HTML report styled with the **`html-repor
 8. Compare candidates with each other and current production on common dates. Separate signal, active P&L and total return correlations. Show rolling relationships, disagreement periods and incremental portfolio effects under stated allocation assumptions. When delivering Excel companion tables, follow the plain non-AI Excel formatting rules in `html-report-style` (bold headers, thin horizontal lines, frozen header row, zero blue borders or colored fills).
 9. Summarize robustness across periods, regimes and parameters, selection bias, operational risks, unresolved questions and next steps.
 
-Generate figures and tables from verified artifacts. Explain what each chart shows and why it matters. Use consistent names, colors, dates and units. Keep technical detail in linked appendices. Label unavailable metrics and explain gaps. Check rendered output, navigation and numerical consistency before delivery.
+Generate figures and tables from verified artifacts, and link to the exact source scripts/line ranges (`file.py#L10-L40` or repo links) for formulas, features, and scorecard calculations so work is easy to audit. Explain what each chart shows and why it matters. Use consistent names, colors, dates and units. Keep technical detail and audit logs in linked appendices. Label unavailable metrics and explain gaps. Check rendered output, navigation and numerical consistency before delivery.
