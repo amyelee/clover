@@ -1,6 +1,6 @@
 ---
 name: html-report-style
-description: "Use whenever creating, editing, or restyling any HTML research report, technical spec, walkthrough, or matplotlib/Plotly report figure. Enforces the Plain Rmd visual standard (plain_rmd.css) with a pure white canvas, minimal sticky left TOC, booktabs tables, restrained slate-blue palette, and zero AI cards, shadows, gradients, or pastel pill badges."
+description: "Use whenever creating, editing, or restyling any HTML research report, technical spec, walkthrough, matplotlib/Plotly figure, or Excel comparison workbook. Enforces the Plain Rmd visual standard (plain_rmd.css), overlap-free chart layouts, and plain non-AI Excel formatting (bold headers, simple lines, frozen header row, zero blue borders or pastel fills)."
 ---
 
 # Plain Rmd HTML Report & Chart Visual Standard
@@ -78,5 +78,13 @@ Keep charts visually cohesive with the white Plain Rmd page:
   })
   # Per axis: hide top/right/left spines, tick_params(length=0, pad=6), subtle horizontal grid (#E6EAEE, lw=0.6)
   ```
-- **Direct labels over boxed legends:** Prefer clean right-edge end-of-line text labels (or frameless `frameon=False` legends) over bordered legend boxes.
+- **Direct labels & overlap-free legend placement:** Never let titles, subtitles, legends, axis headers, or scatter annotations collide.
+  - **`matplotlib`:** Prefer clean right-edge end-of-line labels or frameless (`frameon=False`) legends placed in open whitespace or below the plot (`bbox_to_anchor=(0.5, -0.18)`). Always visually inspect generated PNGs before delivery.
+  - **`Plotly`:** Place multi-series horizontal legends **below the x-axis** (`legend=dict(orientation="h", yanchor="top", y=-0.20, xanchor="left", x=0.0)` with generous bottom margin `b=80–95`) rather than above the plot where they overlap titles/headers; render with `config={"displayModeBar": "hover"}` (hover-only toolbar); wrap dense scatter labels onto 2 clean lines with explicit offsets.
 - **Plotly baseline:** Set `paper_bgcolor="white"`, `plot_bgcolor="white"`, `font=dict(family="-apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif", color="#202428", size=12)`, `gridcolor="#E6EAEE"`, `zerolinecolor="#CBD5E1"`, and use the same restrained palette (`#2C5282`, `#202428`, `#5C6670`, `#A34848`).
+
+## Plain Excel / Spreadsheet Outputs (`.xlsx`)
+Apply the same restrained, non-AI aesthetic to any Excel comparison table or deliverable:
+- **Zero decorative AI styling:** No blue/colored borders, no dark-navy or pastel header fills, no zebra-striped colored rows, no thick outer box frames, and no colored badge cells.
+- **Simple booktabs structure:** Pure white background across all cells, **bold header row** (`10–11pt` clean sans-serif) with a thin top/bottom border (`thin` dark gray `#202428` or `#CBD5E1`), subtle thin horizontal rules only between section groups or totals, and **zero vertical grid borders**.
+- **Usability defaults:** Freeze the header row (`ws.freeze_panes = "A2"`), apply explicit clean number formats (`0.000` Sharpe, `0.00%` / `+0.00%` Alpha, `0.0%` MaxDD, `0.0` Turnover), left-align text/description columns with `wrap_text=True`, right-align numeric columns, and auto-fit readable column widths with padding.
