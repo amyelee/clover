@@ -192,19 +192,33 @@ def find_latest_agy_conversation(
     project_id: str | None,
     research_dir: str | Path,
     summaries_db: Path | None = None,
+    pins_path: Path | None = None,
 ) -> str | None:
     """Find the newest interactive `agy` conversation ID for this project (survives project_id renames)."""
+    res_path = Path(research_dir).expanduser()
+    valid_pid = project_id if not is_placeholder_id(project_id) else None
+
+    # Honor explicit per-project conversation pins first (immune to placeholder workspace URIs)
+    pfile = pins_path or (Path.home() / ".local" / "share" / "clover" / "chat_pins.json")
+    if pfile.is_file():
+        try:
+            pins = json.loads(pfile.read_text(encoding="utf-8"))
+            if isinstance(pins, dict):
+                for key in (valid_pid, res_path.name, str(res_path)):
+                    if key and isinstance(pins.get(key), str) and pins[key].strip():
+                        return pins[key].strip()
+        except Exception:
+            pass
+
     db = summaries_db or (Path.home() / ".gemini" / "antigravity-cli" / "conversation_summaries.db")
     if not db.is_file():
         return None
 
-    res_path = Path(research_dir).expanduser()
     clover_root = Path(__file__).resolve().parent.parent
     if res_path.resolve() == clover_root:
         target_uris: set[str] = set()
     else:
         target_uris = {f"file://{res_path}", f"file://{res_path.resolve()}"}
-    valid_pid = project_id if not is_placeholder_id(project_id) else None
 
     try:
         conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -220,10 +234,17 @@ def find_latest_agy_conversation(
     except Exception:
         return None
 
+    worker_prefixes = (
+        "# Quant ",
+        "# Independent Quant ",
+        "Audit the following",
+        "# Clover ",
+        "# Literature ",
+    )
     fallback_hit: str | None = None
     for cid, preview, raw_uris in rows:
         prev = (preview or "").lstrip()
-        if prev.startswith("# Quant ") or prev.startswith("Audit the following"):
+        if any(prev.startswith(wp) for wp in worker_prefixes):
             continue
         try:
             uris = set(json.loads(raw_uris or "[]"))
