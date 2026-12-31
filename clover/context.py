@@ -297,7 +297,7 @@ def write_operator_prompt(
             f"## Wrong-Chat Redirect Guard (Active Project: `{proj_name}`, folder `{sp.parent.name}`)",
             f"You are ONLY the **`{proj_name}`** chat. If the user asks a question or requests work primarily about another project:",
             "1. **STOP immediately** — do NOT read files from the other project and do NOT answer the question here.",
-            f"2. Reply in 1–2 short sentences: tell the user they are in the **`{proj_name}`** chat, name the matching project chat below if it exists (or suggest the `maint` / general chat if none matches), and ask them to ask there instead.",
+            f"2. Reply in 1–2 short sentences: tell the user they are in the **`{proj_name}`** chat, name the matching project chat below if it exists (or suggest the `maint` / general chat if none matches), and explicitly offer the option to answer here anyway if they meant to ask in **`{proj_name}`** (e.g., *\"If you did want to handle this here in `{proj_name}`, just say so and I'll go ahead.\"*).",
             "3. Only proceed across projects if the user explicitly confirms *after* your warning that they intentionally want a cross-project check inside this chat.",
         ]
         if sibling_lines:
