@@ -867,6 +867,45 @@ class TestCloverHarness(unittest.TestCase):
             )
             st2.close()
 
+    def test_10_wrong_chat_redirect_guard(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="clover_guard_") as tmp:
+            root = Path(tmp)
+            p_alpha = root / "alpha"
+            p_beta = root / "beta_dir"
+            p_alpha.mkdir()
+            p_beta.mkdir()
+            spec_a = p_alpha / "project_spec.yaml"
+            spec_b = p_beta / "project_spec.yaml"
+            spec_a.write_text(yaml.safe_dump({"project_id": "alpha", "research_dir": str(p_alpha)}))
+            spec_b.write_text(yaml.safe_dump({"project_id": "beta_proj", "research_dir": str(p_beta)}))
+            (p_beta / "STATUS.md").write_text("# Status\n- **Objective:** Build the Beta intraday model.\n")
+
+            rendered_dir = root / "rendered"
+            store = Store(str(root / "guard.db"))
+            ctx_cfg = {"global_rules": [], "skills_manifests": [], "skill_dirs": [], "max_rule_bytes": 16_000}
+
+            # Project-scoped chat gets the Wrong-Chat Redirect Guard listing sibling beta_proj (not itself)
+            pf_a, proj_a, _ = write_operator_prompt(
+                store=store, rendered_dir=rendered_dir, cwd=p_alpha, spec_path=spec_a, context_cfg=ctx_cfg
+            )
+            self.assertEqual(proj_a, "alpha")
+            agy_a = (rendered_dir / "agy_alpha" / "GEMINI.md").read_text()
+            self.assertIn("Wrong-Chat Redirect Guard", agy_a)
+            self.assertIn("`beta_proj`", agy_a)
+            self.assertIn("folder `beta_dir`", agy_a)
+            self.assertIn("Build the Beta intraday model.", agy_a)
+            self.assertNotIn("- **`alpha`**", agy_a)
+            self.assertIn("Wrong-Chat Redirect Guard", pf_a.read_text())
+
+            # Unscoped maint/quant chat (spec_path=None) stays exempt from the redirect guard
+            _, proj_q, _ = write_operator_prompt(
+                store=store, rendered_dir=rendered_dir, cwd=root, spec_path=None, context_cfg=ctx_cfg
+            )
+            self.assertEqual(proj_q, "quant")
+            agy_q = (rendered_dir / "agy_quant" / "GEMINI.md").read_text()
+            self.assertNotIn("Wrong-Chat Redirect Guard", agy_q)
+            store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

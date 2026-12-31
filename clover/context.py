@@ -268,6 +268,42 @@ def write_operator_prompt(
         raw_spec = sp.read_text()
         parsed = yaml.safe_load(raw_spec) or {}
         proj_name = str(parsed.get("project_id") or proj_name)
+
+        # Build an explicit wrong-chat redirect guard listing sibling projects under the same research root
+        sibling_lines: list[str] = []
+        research_parent = sp.parent.parent
+        if research_parent.is_dir():
+            for sib_spec in sorted(research_parent.glob("*/project_spec.yaml")):
+                sib_dir = sib_spec.parent
+                if sib_dir.resolve() == sp.parent.resolve():
+                    continue
+                try:
+                    sib_parsed = yaml.safe_load(sib_spec.read_text()) or {}
+                except Exception:
+                    sib_parsed = {}
+                sib_id = str(sib_parsed.get("project_id") or sib_dir.name).strip()
+                if not sib_id or (sib_id.startswith("<") and sib_id.endswith(">")):
+                    sib_id = sib_dir.name
+                obj_hint = ""
+                sib_status = sib_dir / "STATUS.md"
+                if sib_status.is_file():
+                    m_obj = re.search(r"^\s*[-*]\s*\*\*Objective:?\*\*:?\s*(.+)$", sib_status.read_text(errors="replace"), re.M | re.I)
+                    if m_obj:
+                        obj_hint = f" — {m_obj.group(1).strip()[:160]}"
+                folder_tag = f" (folder `{sib_dir.name}`)" if sib_dir.name != sib_id else ""
+                sibling_lines.append(f"- **`{sib_id}`**{folder_tag}{obj_hint}")
+
+        guard_parts = [
+            f"## Wrong-Chat Redirect Guard (Active Project: `{proj_name}`, folder `{sp.parent.name}`)",
+            f"You are ONLY the **`{proj_name}`** chat. If the user asks a question or requests work primarily about another project:",
+            "1. **STOP immediately** — do NOT read files from the other project and do NOT answer the question here.",
+            f"2. Reply in 1–2 short sentences: tell the user they are in the **`{proj_name}`** chat, name the matching project chat below if it exists (or suggest the `maint` / general chat if none matches), and ask them to ask there instead.",
+            "3. Only proceed across projects if the user explicitly confirms *after* your warning that they intentionally want a cross-project check inside this chat.",
+        ]
+        if sibling_lines:
+            guard_parts.append("\n**Other existing project chats (redirect here instead of answering):**\n" + "\n".join(sibling_lines))
+        extra.append("\n".join(guard_parts))
+
         extra.append(f"## Active Project Spec (`{_clean_path(sp)}`)\n```yaml\n{raw_spec.strip()}\n```")
         status_md = sp.parent / "STATUS.md"
         if status_md.is_file():
